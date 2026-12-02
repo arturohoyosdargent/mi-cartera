@@ -2,6 +2,7 @@
 // Pure admission/reconciliation and create planning. No credentials, SDK, network,
 // filesystem writes, activation, or original financial-document mutations.
 const {createHash}=require('node:crypto');
+const {validateHistoricalPaymentLink}=require('./spark-historical-payment-link.cjs');
 const COLLECTIONS=['credits','payments','entries','expenses'];
 const MAX_CENTS=900000000000;
 const MONEY_FIELDS=['amount','capital','total','principalPaid','interestPaid','penaltyPaid','capitalAmount','interestAmount','penaltyAmount','agreedMoraAmount','netDisbursement','previousBalance','balanceAfterPayment'];
@@ -74,7 +75,13 @@ function planDerivedBaseline(input){
   const matches=p.cashMovementId?[maps.entries.get(p.cashMovementId)]:originals.entries.filter(e=>(e.ref===p.id||e.paymentId===p.id)&&e.type==='INGRESO');
   need(matches.length===1&&matches[0]&&!receiptIds.has(matches[0].id),'PAYMENT_CASH_LINK_MISMATCH',p.id);
   const entry=matches[0];receiptIds.add(entry.id);
-  need(entry.ref===p.id&&(!entry.paymentId||entry.paymentId===p.id)&&(!entry.creditId||entry.creditId===p.creditId)&&entry.type==='INGRESO'&&cents(entry.amount,'payment receipt '+entry.id,true)===amount&&entry.date===p.date&&(!p.operationId||entry.operationId===p.operationId),'PAYMENT_CASH_LINK_MISMATCH',p.id);
+  need(entry.ref===p.id&&(!entry.paymentId||entry.paymentId===p.id)&&(!entry.creditId||entry.creditId===p.creditId)&&entry.type==='INGRESO'&&cents(entry.amount,'payment receipt '+entry.id,true)===amount&&entry.date===p.date,'PAYMENT_CASH_LINK_MISMATCH',p.id);
+  if(p.operationId&&entry.operationId!==p.operationId){
+   need(Array.isArray(input.historicalPaymentLinks),'PAYMENT_CASH_LINK_MISMATCH',p.id);
+   const proofs=input.historicalPaymentLinks.filter(control=>control?.paymentId===p.id);
+   need(proofs.length===1,'PAYMENT_CASH_LINK_MISMATCH',p.id);
+   validateHistoricalPaymentLink(proofs[0],{projectId:input.projectId,orgId:input.orgId,payment:p,entry,credit:maps.credits.get(p.creditId)});
+  }
   const paymentAccount=cashAccount(p,'payments/'+p.id,false);if(paymentAccount)need(paymentAccount===cashAccount(entry,'entries/'+entry.id),'PAYMENT_CASH_LINK_MISMATCH',p.id);
  }
  for(const c of originals.credits){
