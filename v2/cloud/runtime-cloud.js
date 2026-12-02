@@ -18,13 +18,21 @@ function configure(cfg){
  const configuredAuth=authKey(auth);
  const backendMode=root.MI_CARTERA_V2_PILOT_CONFIG?.backendMode===undefined?'functions':root.MI_CARTERA_V2_PILOT_CONFIG.backendMode;
  if(!['functions','external','spark-native','b2-compatible'].includes(backendMode))throw Error('V2_BACKEND_MODE_INVALID');
- if(backendMode==='b2-compatible'&&!projectId)throw Error('V2_QUEUE_PROJECT_REQUIRED');
+ if(['b2-compatible','spark-native'].includes(backendMode)&&!projectId)throw Error('V2_QUEUE_PROJECT_REQUIRED');
  const externalFinancial=backendMode==='external',financialEndpoint=externalFinancial?root.firebaseFunctionsV2?.recordFinancialOperation:null;
  const financialActions={CREDIT_CREATE:'CREDIT_CREATED',INTEREST_RENEWAL:'INTEREST_RENEWAL',REFINANCE:'CREDIT_REFINANCED',CASH_MOVEMENT:'CASH_MOVEMENT',PARTNER_LOAN_CREATED:'PARTNER_LOAN_CREATED',PARTNER_CONTACT_UPDATED:'PARTNER_CONTACT_UPDATED',PARTNER_INTEREST_PAID:'PARTNER_INTEREST_PAID',PARTNER_CAPITAL_RETURNED:'PARTNER_CAPITAL_RETURNED',PARTNER_SETTLED:'PARTNER_SETTLED'};
  function actor(operation){const current=authGate.requireReady();if(current.uid!==auth.uid||operation?.actorId&&operation.actorId!==current.uid)throw Error('V2_SYNC_ACTOR_CHANGED');if(sessionToken)session.assertCurrent(sessionToken);if(authKey(current)!==configuredAuth||authGate.ORG&&authGate.ORG!==safeCfg.orgId||projectId&&String(root.MI_CARTERA_V2_FIREBASE_TEMPLATE?.projectId||root.firebaseSdkV2?.app?.options?.projectId||cfg.projectId||'')!==projectId)throw Error('V2_SYNC_SCOPE_CHANGED');return authKey(current)}
- const nativeCash=backendMode==='spark-native'?root.MiCarteraV2SparkCash?.createSparkCash({validateSession:actor,stamp:root.firestoreV2?.serverTimestamp,increment:root.firestoreV2?.increment}):null;
+ async function readDatedControls({accountId}){
+  actor();const sdk=root.firestoreV2;
+  if(!sdk||!['collection','query','where','getDocs'].every(name=>typeof sdk[name]==='function'))throw Error('V2_NATIVE_CASH_DISCOVERY_REQUIRED');
+  const request=sdk.query(sdk.collection(cfg.db||sdk.db,'orgs',safeCfg.orgId,'financialControls'),sdk.where('accountId','==',accountId));
+  const snapshot=await sdk.getDocs(request);actor();if(!Array.isArray(snapshot?.docs))throw Error('V2_NATIVE_CASH_DISCOVERY_INVALID');
+  return snapshot.docs.map(doc=>{const value=doc.data();if(!value||value.id!==doc.id||value.accountId!==accountId)throw Error('V2_NATIVE_CASH_DISCOVERY_INVALID');return copy(value)});
+ }
+ const nativeCash=backendMode==='spark-native'?root.MiCarteraV2SparkCash?.createSparkCash({validateSession:actor,stamp:root.firestoreV2?.serverTimestamp,increment:root.firestoreV2?.increment,orgId:safeCfg.orgId,adapter,readDatedControls}):null;
  const nativePayment=backendMode==='spark-native'?root.MiCarteraV2SparkPayment?.createSparkPaymentStore({adapter,actorId:auth.uid,validateSession:actor,stamp:root.firestoreV2?.serverTimestamp,cash:nativeCash}):null;
  const nativeCredit=backendMode==='spark-native'?root.MiCarteraV2SparkCredit?.createSparkCreditStore({adapter,actorId:auth.uid,validateSession:actor,stamp:root.firestoreV2?.serverTimestamp,cash:nativeCash}):null;
+ const nativeManual=backendMode==='spark-native'?root.MiCarteraV2SparkCash?.createManualCashStore({adapter,actorId:auth.uid,validateSession:actor,stamp:root.firestoreV2?.serverTimestamp,cash:nativeCash}):null;
  const nativePartners=backendMode==='spark-native'?root.MiCarteraV2SparkPartners?.createSparkPartnerStore({adapter,actorId:auth.uid,validateSession:actor,stamp:root.firestoreV2?.serverTimestamp,today:root.MiCarteraV2SparkCash.businessDate,cash:nativeCash}):null;
  if(backendMode==='spark-native'&&!nativePayment)throw Error('V2_SPARK_PAYMENT_MODULE_REQUIRED');
  function onlineSubmit(store,operation){if(root.navigator.onLine===false)throw Object.assign(Error('Sin conexiÃ³n. La operaciÃ³n queda pendiente de confirmaciÃ³n.'),{code:'unavailable',noQueue:false});return store.execute(operation)}
@@ -71,8 +79,8 @@ function configure(cfg){
   })))throw Object.assign(Error('V2_EXTERNAL_FINANCIAL_OPERATION_NOT_SUPPORTED'),{noQueue:true});
   return genericStore.execute(operation);
  }
- // The durable payment queue contains intent only. It never carries a credit,
- // allocation, cash entry or audit supplied by the browser.
+ // Callable payments retain minimal intent. Native Spark operations retain the
+ // exact rule-checked proposal envelope before their first network request.
  const paymentOwner=root.localStorage.getItem('mi-cartera-v2-local-owner');
  const paymentScope=canonical({projectId,orgId:safeCfg.orgId,actor:configuredAuth,owner:paymentOwner});
  const validId=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(value);
@@ -170,11 +178,105 @@ function configure(cfg){
   }catch(error){throw Object.assign(error&&typeof error==='object'?error:new Error(String(error)),{noQueue:true})}
  }
  async function serverReview(operation){try{const expectedScope=actor(operation),review=operation.writes?.find(w=>w.data?.recordType==='CREDIT_ADMIN_REVIEW'),endpoint=root.firebaseFunctionsV2?.requestCreditReview;if(typeof endpoint!=='function')throw Error('V2_REVIEW_ENDPOINT_NOT_CONFIGURED');if(typeof root.MiCarteraV2CreditAdminReview?.assertSession!=='function')throw Error('V2_REVIEW_AUTH_GUARD_REQUIRED');root.MiCarteraV2CreditAdminReview.assertSession(operation);if(!review||review.kind!=='create')throw Error('INVALID_REVIEW_OPERATION');const input={operationId:operation.id,creditId:review.data.creditId,expectedCreditVersion:review.data.creditVersion,reason:review.data.reason},response=await endpoint(input);if(actor(operation)!==expectedScope)throw Error('V2_REVIEW_SESSION_CHANGED');root.MiCarteraV2CreditAdminReview.assertSession(operation);const result=response?.result;if(!['APPLIED','ALREADY_APPLIED'].includes(response?.status)||response.operation?.id!==operation.id||response.operation.type!==operation.type||result?.review?.id!==review.data.id||result.review.creditId!==input.creditId||result.review.status!=='PENDING'||result.audit?.actorId!==auth.uid||result.audit.operationId!==operation.id||result.audit.action!==operation.type)throw Error('V2_REVIEW_ACK_INVALID');return response}catch(error){throw Object.assign(error&&typeof error==='object'?error:new Error(String(error)),{noQueue:true})}}
+ async function readClientCollection(){
+  const fs=root.firestoreV2;
+  if(!fs?.getDocsFromServer||!fs?.collection)throw Error('No se pudo verificar la cartera actual.');
+  const snapshot=await fs.getDocsFromServer(fs.collection(safeCfg.db,'orgs',safeCfg.orgId,'clients'));
+  return snapshot.docs.map(doc=>({...doc.data(),id:doc.id}));
+ }
+ let manualClientStore;
+ function executeB2(operation){
+  if(!['admin','supervisor'].includes(String(auth.role).toLowerCase())||
+    !['CLIENT_CREATE','CLIENT_UPDATE'].includes(operation?.type))return onlineSubmit(genericStore,operation);
+  const locks=root.MiCarteraV2ClientImportStore;
+  if(!locks?.retryClientLockConflicts)throw Error('No se pudo verificar la identidad del cliente.');
+  manualClientStore ||= T.createStore(locks.retryClientLockConflicts(adapter), {
+   validateSession:actor,prepareCommit:guardManualClient
+  });
+  return onlineSubmit(manualClientStore,operation);
+ }
+ async function guardManualClient(tx,operation,prepared,now){
+  const locks=root.MiCarteraV2ClientImportStore,core=root.MiCarteraV2ClientImportCore;
+  const rows=prepared.filter(({w})=>/^clients\/[^/]+$/.test(w.path));
+  if(!sessionToken||!locks?.readClientLock||!locks?.writeClientLock||!core?.manualIdentityChanges||
+    !core?.assertManualIdentity||rows.length!==1)throw Error('No se pudo verificar la identidad del cliente.');
+  const {w,current}=rows[0],create=operation.type==='CLIENT_CREATE';
+  if((create?w.kind!=='create'||current!=null:!['set','update'].includes(w.kind)||!current||current.tombstone||current.deletedAt)||
+    w.path!=='clients/'+w.data?.id)throw Error('No se pudo verificar el alta o la edición del cliente.');
+  const changes=core.manualIdentityChanges(create?null:current,w.data);
+  if(!create&&!changes.some(Boolean))return;
+  const lock=await locks.readClientLock(tx);
+  const clients=await readClientCollection();
+  actor(operation);
+  core.assertManualIdentity(w.data,changes,clients);
+  return ()=>locks.writeClientLock(tx,lock,now);
+ }
+ function submitClientImport(operation){
+  const modules=root.MiCarteraV2ClientImportStore,core=root.MiCarteraV2ClientImportCore;
+  const fs=root.firestoreV2;
+  if(backendMode!=='b2-compatible'||root.MI_CARTERA_V2_PILOT_CONFIG?.allowClientImport===false||
+    !sessionToken||!modules?.createStore||!core?.assertNewClients||
+    !fs?.getDocsFromServer||!fs?.collection){
+   throw Error('La importación no está disponible en esta sesión.');
+  }
+  version.requireReady();
+  if(root.navigator.onLine===false)throw Error('Conéctate a internet y vuelve a confirmar la importación.');
+  return modules.createStore({
+   adapter,
+   validateSession(op){actor(op);return authGate.requireReady()},
+   assertNewClients:core.assertNewClients,
+   readClients:readClientCollection
+  }).execute(operation);
+ }
  // Capture one immutable session generation for both submission and its acknowledgement.
  // Never consume or rewrite earlier UID-only/unscoped custody queues.
  const authoritativePayment=operation=>operation?.type==='PAYMENT'&&backendMode!=='spark-native';
- const store={async execute(operation){actor(operation);const result=await (authoritativePayment(operation)?serverPayment(operation):operation?.type==='INTEREST_RENEWAL'&&backendMode==='b2-compatible'?serverInterestRenewal(operation):backendMode==='b2-compatible'?onlineSubmit(genericStore,operation):nativePayment&&Object.prototype.hasOwnProperty.call(financialActions,operation?.type)?(['CREDIT_CREATE','INTEREST_RENEWAL','REFINANCE'].includes(operation.type)&&nativeCredit?onlineSubmit(nativeCredit,operation):operation.type.startsWith('PARTNER_')&&nativePartners?onlineSubmit(nativePartners,operation):nativePending()):externalFinancial&&Object.prototype.hasOwnProperty.call(financialActions,operation?.type)?serverFinancial(operation):operation?.type==='PAYMENT'?onlineSubmit(nativePayment,operation):['COMMISSION_TERMS_SAVED','COMMISSION_PAID'].includes(operation?.type)?(nativePayment?nativePending():serverCommission(operation)):operation?.type==='CREDIT_ADMIN_REVIEW_REQUESTED'?(nativePayment?nativePending():serverReview(operation)):genericOperation(operation));actor(operation);return result}},queueKey=session?.queueKey?.({projectId,orgId:safeCfg.orgId,uid:auth.uid})||(projectId?'mi-cartera-v2-cloud-operations-scoped:'+encodeURIComponent(JSON.stringify([projectId,safeCfg.orgId,auth.uid])):'mi-cartera-v2-cloud-operations:'+auth.uid),durableQueue=Q.createQueue(root.localStorage,queueKey),queue={inspect:durableQueue.inspect,flush(executor,...args){return durableQueue.flush(operation=>{if(authoritativePayment(operation)&&(!operation.paymentIntent||!operation.paymentScope))throw Error('V2_SYNC_SCOPE_CHANGED');return executor(operation);},...args)},enqueue(operation){return durableQueue.enqueue(authoritativePayment(operation)?paymentOperation(operation):operation)}},sync=S.createOperationalSync({store,queue,actorId:auth.uid,validateSession:actor});B.configure(sync);
+ const nativeManaged=operation=>backendMode==='spark-native'&&['PAYMENT','CREDIT_CREATE','INTEREST_RENEWAL','REFINANCE','CASH_MOVEMENT'].includes(operation?.type);
+ function nativeFailure(message,code='failed-precondition'){return Object.assign(Error(message),{code,noQueue:true})}
+ function nativeActor(operation){actor(operation);if(root.localStorage.getItem('mi-cartera-v2-local-owner')!==paymentOwner||operation?.nativeScope!==undefined&&operation.nativeScope!==paymentScope)throw nativeFailure('V2_SYNC_SCOPE_CHANGED');const roles=operation?.type==='PAYMENT'?['admin','supervisor','cobrador']:['admin','supervisor'];if(!roles.includes(String(auth.role).toLowerCase()))throw nativeFailure('V2_NATIVE_ROLE_REQUIRED','permission-denied');}
+ function nativeContract(operation){return operation.type==='CASH_MOVEMENT'?{PROTOCOL:root.MiCarteraV2SparkCash.MANUAL_PROTOCOL,proposal:root.MiCarteraV2SparkCash.manualProposal}:operation.type==='PAYMENT'?root.MiCarteraV2SparkPayment:root.MiCarteraV2SparkCredit;}
+ function nativeSource(operation){if(operation?.type==='CASH_MOVEMENT'){const p=root.MiCarteraV2SparkCash.manualProposal(operation,auth.uid);return {creditId:'cash:'+p.ledger.id,expectedVersion:0};}const create=operation?.type==='CREDIT_CREATE',source=operation?.writes?.filter(w=>/^credits\//.test(w.path)&&w.kind===(create?'create':'set'))||[];if(source.length!==1||!validId(source[0].data?.id)||source[0].path!=='credits/'+source[0].data.id||!Number.isInteger(source[0].expectedVersion)||(create?source[0].expectedVersion!==0||source[0].data.version!==1:source[0].expectedVersion<1))throw nativeFailure('INVALID_V2_NATIVE_OPERATION','invalid-argument');return {creditId:source[0].data.id,expectedVersion:source[0].expectedVersion};}
+ function nativeFingerprint(operation){const value=copy(operation);delete value.createdAt;if(Array.isArray(value.writes))value.writes.sort((a,b)=>String(a.path).localeCompare(String(b.path)));return canonical(value)}
+ function nativeEnvelope(operation){nativeActor(operation);if(!nativeManaged(operation)||!validId(operation.id)||operation.operationId!==operation.id||!Array.isArray(operation.writes))throw nativeFailure('INVALID_V2_NATIVE_OPERATION','invalid-argument');nativeSource(operation);return {...copy(operation),nativeScope:paymentScope};}
+ function nativeRowId(row){return String(row?.operation?.operationId||row?.operation?.id||row?.id||'')}
+ function nativeReview(row){return paymentNeedsReview(row)||!['PENDIENTE','ERROR','SINCRONIZADO'].includes(row?.status)}
+ function requireNativeRow(row,expected){if(!row||nativeReview(row))throw nativeFailure('V2_NATIVE_PENDING_REVIEW_REQUIRED');if(row.operation?.nativeScope!==paymentScope)throw nativeFailure('V2_SYNC_SCOPE_CHANGED');nativeActor(row.operation);if(expected&&nativeFingerprint(row.operation)!==nativeFingerprint(expected))throw nativeFailure('OPERATION_ID_COLLISION','already-exists');return row;}
+ function retainNativeOperation(operation){
+  const expected=nativeEnvelope(operation),rows=paymentQueueRows(),matches=rows.filter(row=>nativeRowId(row)===expected.id);if(matches.length>1)throw nativeFailure('V2_NATIVE_PENDING_REVIEW_REQUIRED');if(matches.length)return requireNativeRow(matches[0],expected);
+  const source=nativeSource(expected);for(const row of rows.filter(row=>nativeManaged(row.operation))){const other=nativeSource(row.operation);if(other.creditId===source.creditId&&other.expectedVersion===source.expectedVersion)throw nativeFailure('V2_NATIVE_SOURCE_PENDING_REVIEW_REQUIRED');}
+  const module=nativeContract(expected);try{module.proposal(expected,auth.uid)}catch(error){throw Object.assign(error,{noQueue:true,code:error.code||'invalid-argument'})}
+  nativeActor(expected);return requireNativeRow(durableQueue.enqueue(expected),expected);
+ }
+ function updateNativeRow(operation,patch){nativeActor(operation);const rows=paymentQueueRows(),matches=rows.filter(row=>nativeRowId(row)===operation.id);if(matches.length!==1)throw nativeFailure('V2_NATIVE_PENDING_REVIEW_REQUIRED');const row=requireNativeRow(matches[0],operation);Object.assign(row,patch);nativeActor(operation);root.localStorage.setItem(queueKey,JSON.stringify(rows));}
+ function assertNativeAck(response,operation){
+  const record=response?.operation,result=response?.result,module=nativeContract(operation);
+  if(!['APPLIED','ALREADY_APPLIED'].includes(response?.status)||record?.id!==operation.id||record.type!==operation.type||record.protocol!==module.PROTOCOL||record.actorId!==auth.uid||record.status!=='APPLIED'||record.proposalId!==operation.id||record.writeCount!==operation.writes.length||record.appliedAt==null||record.noReplay||record.administrativeClosure?.noReplay)throw nativeFailure('V2_NATIVE_ACK_INVALID','invalid-argument');
+  let expected;if(operation.type==='PAYMENT'){const p=module.proposal(operation,auth.uid);expected={credit:p.credit,payment:p.payment,entry:p.entry,audit:p.audit,...(p.moraPayment?{moraPayment:p.moraPayment,moraEntry:p.moraEntry}:{})};if(record.certificateId!==operation.id+'--'+(p.credit.schedule.length-1))throw nativeFailure('V2_NATIVE_ACK_INVALID','invalid-argument');}
+  else if(operation.type==='CASH_MOVEMENT'){const p=module.proposal(operation,auth.uid);expected={ledger:p.ledger,audit:p.audit,writes:[{path:p.collection+'/'+p.ledger.id,data:p.ledger},{path:'audit/'+p.audit.id,data:p.audit}]};}
+  else {const prior=operation.writes.find(w=>/^credits\//.test(w.path)&&w.kind==='set'),next=operation.writes.find(w=>/^credits\//.test(w.path)&&w.kind==='create'),p=module.proposal(operation,auth.uid,{workerId:String(prior?.data.workerId||next?.data.workerId||'').trim()}),targets=[...(p.oldCredit?[['credits',p.oldCredit]]:[]),['credits',p.credit],...(p.payment?[['payments',p.payment]]:[]),...(p.entry?[['entries',p.entry]]:[]),...(p.expense?[['expenses',p.expense]]:[]),['audit',p.audit]];expected={credit:p.credit,oldCredit:p.oldCredit,payment:p.payment,entry:p.entry,expense:p.expense,audit:p.audit,writes:targets.map(([collection,data])=>({path:collection+'/'+data.id,data}))};if(record.newCertificateId!==operation.id+'--new-'+(p.credit.schedule.length-1)||record.oldCertificateId!==(p.oldCredit?.schedule?.length?operation.id+'--old-'+(p.oldCredit.schedule.length-1):''))throw nativeFailure('V2_NATIVE_ACK_INVALID','invalid-argument');}
+  if(canonical(result)!==canonical(expected))throw nativeFailure('V2_NATIVE_ACK_INVALID','invalid-argument');return copy(response);
+ }
+ async function matureBeforeNative(operation){
+  if(!['CREDIT_CREATE','REFINANCE','CASH_MOVEMENT'].includes(operation.type)||operation.type==='CASH_MOVEMENT'&&nativeContract(operation).proposal(operation,auth.uid).ledger.type!=='EGRESO')return;
+  const release=await adapter.runAtomic(async tx=>{nativeActor(operation);return tx.get('financialControls/release')});nativeActor(operation);
+  if(release?.datedCashProtocol!=='spark-dated-cash-v1')return;
+  if(typeof nativeCash?.matureDue!=='function')throw Error('V2_NATIVE_CASH_MATURITY_REQUIRED');
+  await nativeCash.matureDue({actorId:auth.uid,accountId:'leader'});nativeActor(operation);
+ }
+ async function executeNative(operation){
+  const saved=copy(retainNativeOperation(operation).operation);try{nativeActor(saved);await matureBeforeNative(saved);nativeActor(saved);const response=await onlineSubmit(saved.type==='PAYMENT'?nativePayment:saved.type==='CASH_MOVEMENT'?nativeManual:nativeCredit,saved);nativeActor(saved);const accepted=assertNativeAck(response,saved);updateNativeRow(saved,{status:'SINCRONIZADO',syncedAt:new Date().toISOString(),lastError:null,nextAttemptAt:0});return accepted;}
+  catch(error){const code=String(error?.code||'').replace(/^firestore\//,''),transient=['unavailable','deadline-exceeded','network-request-failed'].includes(code);if(!transient&&!/V2_(SYNC_(ACTOR|SCOPE)_CHANGED|SESSION_)/.test(String(error?.message||''))){try{updateNativeRow(saved,{status:/VERSION_CONFLICT|failed-precondition/i.test(code+' '+error.message)?'CONFLICTO':'BLOQUEADO',lastError:String(error.message||error),nextAttemptAt:0});}catch(_){} }throw Object.assign(error,{noQueue:!transient});}
+ }
+ const store={async execute(operation){actor(operation);if(nativeManaged(operation))return executeNative(operation);if(operation?.type==='CLIENT_IMPORT')return submitClientImport(operation);const result=await (authoritativePayment(operation)?serverPayment(operation):operation?.type==='INTEREST_RENEWAL'&&backendMode==='b2-compatible'?serverInterestRenewal(operation):backendMode==='b2-compatible'?executeB2(operation):nativePayment&&Object.prototype.hasOwnProperty.call(financialActions,operation?.type)?(['CREDIT_CREATE','INTEREST_RENEWAL','REFINANCE'].includes(operation.type)&&nativeCredit?onlineSubmit(nativeCredit,operation):operation.type.startsWith('PARTNER_')&&nativePartners?onlineSubmit(nativePartners,operation):nativePending()):externalFinancial&&Object.prototype.hasOwnProperty.call(financialActions,operation?.type)?serverFinancial(operation):operation?.type==='PAYMENT'?onlineSubmit(nativePayment,operation):['COMMISSION_TERMS_SAVED','COMMISSION_PAID'].includes(operation?.type)?(nativePayment?nativePending():serverCommission(operation)):operation?.type==='CREDIT_ADMIN_REVIEW_REQUESTED'?(nativePayment?nativePending():serverReview(operation)):genericOperation(operation));actor(operation);return result}},queueKey=session?.queueKey?.({projectId,orgId:safeCfg.orgId,uid:auth.uid})||(projectId?'mi-cartera-v2-cloud-operations-scoped:'+encodeURIComponent(JSON.stringify([projectId,safeCfg.orgId,auth.uid])):'mi-cartera-v2-cloud-operations:'+auth.uid),durableQueue=Q.createQueue(root.localStorage,queueKey),queue={inspect:durableQueue.inspect,flush(executor,...args){return durableQueue.flush(operation=>{if(authoritativePayment(operation)&&(!operation.paymentIntent||!operation.paymentScope))throw Error('V2_SYNC_SCOPE_CHANGED');return executor(operation);},...args)},enqueue(operation){return nativeManaged(operation)?retainNativeOperation(operation):durableQueue.enqueue(authoritativePayment(operation)?paymentOperation(operation):operation)}},sync=S.createOperationalSync({store,queue,actorId:auth.uid,validateSession:actor});B.configure(sync);
+ function pendingManualCash(localIds=[]){if(backendMode!=='spark-native')return null;nativeActor({type:'CASH_MOVEMENT'});if(!Array.isArray(localIds))throw nativeFailure('INVALID_V2_NATIVE_OPERATION');const rows=paymentQueueRows().filter(row=>row.operation?.type==='CASH_MOVEMENT'&&!(row.status==='SINCRONIZADO'&&localIds.includes(nativeContract(row.operation).proposal(row.operation,auth.uid).ledger.id)));if(rows.length>1)throw nativeFailure('V2_NATIVE_PENDING_REVIEW_REQUIRED');return rows.length?copy(requireNativeRow(rows[0]).operation):null;}
+ function pendingNativeOperation(type,creditId,expectedVersion){
+  if(backendMode!=='spark-native')return null;nativeActor({type});if(!['PAYMENT','INTEREST_RENEWAL','REFINANCE'].includes(type)||!validId(creditId)||!Number.isInteger(expectedVersion)||expectedVersion<1)throw nativeFailure('INVALID_V2_NATIVE_OPERATION','invalid-argument');const matches=paymentQueueRows().filter(row=>{if(row.operation?.type!==type)return false;const source=nativeSource(row.operation);return source.creditId===creditId&&source.expectedVersion===expectedVersion});if(matches.length>1)throw nativeFailure('V2_NATIVE_PENDING_REVIEW_REQUIRED');if(!matches.length)return null;return copy(requireNativeRow(matches[0]).operation);
+ }
+ function pendingNativeCredit(clientId,localCreditIds=[]){
+  if(backendMode!=='spark-native')return null;nativeActor({type:'CREDIT_CREATE'});if(!validId(clientId)||!Array.isArray(localCreditIds)||localCreditIds.some(id=>typeof id!=='string'))throw nativeFailure('INVALID_V2_NATIVE_OPERATION','invalid-argument');const localIds=new Set(localCreditIds),matches=paymentQueueRows().filter(row=>{if(row.operation?.type!=='CREDIT_CREATE')return false;const source=nativeSource(row.operation),credit=row.operation.writes.find(w=>w.path==='credits/'+source.creditId)?.data;return credit?.clientId===clientId&&!(row.status==='SINCRONIZADO'&&localIds.has(source.creditId))});if(matches.length>1)throw nativeFailure('V2_NATIVE_PENDING_REVIEW_REQUIRED');if(!matches.length)return null;return copy(requireNativeRow(matches[0]).operation);
+ }
  function pendingPayment(creditId,expectedVersion){
+  if(backendMode==='spark-native'){const operation=pendingNativeOperation('PAYMENT',creditId,expectedVersion);if(!operation)return null;const p=root.MiCarteraV2SparkPayment.proposal(operation,auth.uid);return {creditId,paymentId:p.paymentId,operationId:operation.id,amount:p.amountCents/100,expectedVersion,date:p.payment.date,...(p.moraPayment?{moraAmount:p.moraAmountCents/100,moraPaymentId:p.moraPaymentId}:{}),operation};}
   paymentActor();const rows=JSON.parse(root.localStorage.getItem(queueKey)||'[]');
   if(!Array.isArray(rows))throw Error('V2_PAYMENT_QUEUE_INVALID');
   const matches=rows.filter(row=>row.operation?.type==='PAYMENT'&&row.operation?.paymentIntent?.creditId===creditId&&row.operation.paymentIntent.expectedVersion===expectedVersion);
@@ -184,6 +286,9 @@ function configure(cfg){
   return copy(paymentOperation(row.operation).paymentIntent);
  }
  root.MiCarteraV2CloudRuntime.pendingPayment=pendingPayment;
+ root.MiCarteraV2CloudRuntime.pendingNativeOperation=pendingNativeOperation;
+ root.MiCarteraV2CloudRuntime.pendingNativeCredit=pendingNativeCredit;
+ root.MiCarteraV2CloudRuntime.pendingManualCash=pendingManualCash;
  root.MiCarteraV2CloudRuntime.assertPaymentAcknowledgement=assertPaymentAck;
  let flushing=false;
  async function flush(){version.requireReady();actor();if(flushing||!root.navigator.onLine)return {status:'SKIPPED'};flushing=true;try{return await queue.flush(op=>store.execute(op))}finally{flushing=false}}
@@ -192,8 +297,8 @@ function configure(cfg){
  // Retry once readiness is observed; old runtime closures still fail actor().
  async function recoverPayments(){try{actor();if(root.navigator.onLine===false)return;const result=await flush();if(result.applied&&typeof root.CustomEvent==='function')root.dispatchEvent(new root.CustomEvent('mi-cartera-v2-sync',{detail:{ok:true,result,actorId:auth.uid}}));}catch(_){}}
  root.addEventListener('v2-auth-cloud-state',recoverPayments);
- if(root.navigator.onLine!==false&&queue.inspect().some(row=>row.type==='PAYMENT'&&['PENDIENTE','ERROR'].includes(row.status)))Promise.resolve().then(recoverPayments);
- return {flush,inspect:queue.inspect,pendingPayment,status:()=>({online:root.navigator.onLine,queue:queue.inspect(),orgId:safeCfg.orgId,actorId:auth.uid,role:auth.role,mode:'PILOT'})};
+ if(root.navigator.onLine!==false&&queue.inspect().some(row=>(row.type==='PAYMENT'||backendMode==='spark-native'&&['CREDIT_CREATE','INTEREST_RENEWAL','REFINANCE','CASH_MOVEMENT'].includes(row.type))&&['PENDIENTE','ERROR'].includes(row.status)))Promise.resolve().then(recoverPayments);
+ return {flush,inspect:queue.inspect,pendingPayment,pendingNativeOperation,pendingNativeCredit,pendingManualCash,status:()=>({online:root.navigator.onLine,queue:queue.inspect(),orgId:safeCfg.orgId,actorId:auth.uid,role:auth.role,mode:'PILOT'})};
 }
 root.MiCarteraV2CloudRuntime={configure};
 })(window);

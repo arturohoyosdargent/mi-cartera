@@ -1,0 +1,33 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),Cash=require('../app/cloud/spark-native-cash');
+const clone=v=>JSON.parse(JSON.stringify(v)),today='2026-12-01',orgId='v2-mi-cartera-pilot',actorId='fictional-manager';
+const release=()=>({protocol:'SPARK_NATIVE_BASELINE',state:'ACTIVE',datedCashProtocol:'spark-dated-cash-v1',baselineId:'fictional-baseline',orgId});
+const position=()=>({id:'cash--leader',protocol:'spark-cash-v1',recordType:'CASH_POSITION',accountId:'leader',baselineId:'fictional-baseline',asOf:today,version:1,availableCents:10000,reservedCents:0,futureIncomeCents:0,lastOperationId:''});
+function ledger(date,type='INGRESO',id='fictional-receipt',amount=20){return {sourcePath:'orgs/'+orgId+'/'+(type==='INGRESO'?'entries':'expenses')+'/'+id,data:{id,date,type,amount,cashAccountId:'leader'}};}
+function planned(date,type='INGRESO',before=position()){return Cash.planDatedCash({before,release:release(),orgId,today,date,actorId,operationId:'fictional-intent-'+type,accountId:'leader',deltaCents:type==='INGRESO'?2000:-2000,ledgerRows:[ledger(date,type)]});}
+function futureControl(type='FUTURE_INCOME'){return {id:type==='FUTURE_INCOME'?'cash-income--fictional-receipt':'cash-reservation--fictional-receipt',protocol:'spark-dated-cash-v1',recordType:type,state:type==='FUTURE_INCOME'?'PENDING':'RESERVED',accountId:'leader',amountCents:2000,date:'2026-12-02',sourcePath:'orgs/'+orgId+'/'+(type==='FUTURE_INCOME'?'entries':'expenses')+'/fictional-receipt',baselineId:'fictional-baseline',version:1};}
+function mature({before={...position(),availableCents:10000,futureIncomeCents:2000},control=futureControl(),source=ledger('2026-12-02').data,existingClaim=null,businessDate='2026-12-02',activeRelease=release()}={}){return Cash.planCashMaturity({before,release:activeRelease,orgId,today:businessDate,actorId,control,source,existingClaim});}
+test('dated cash makes past and current income spendable while future income remains excluded',()=>{
+ for(const date of ['2026-11-01',today,'2026-12-02']){const p=planned(date);assert.equal(p.position.data.availableCents,date>'2026-12-01'?10000:12000);assert.equal(p.position.data.futureIncomeCents,date>'2026-12-01'?2000:0);assert.equal(p.additionalWrites.length,date>'2026-12-01'?1:0);}
+});
+test('dated cash reserves every future expense immediately and prevents future income funding current expenses',()=>{
+ const income=planned('2026-12-02','INGRESO',{...position(),availableCents:500});assert.equal(income.position.data.availableCents,500);assert.throws(()=>planned(today,'EGRESO',income.position.data),/INSUFFICIENT/);const expense=planned('2026-12-02','EGRESO');assert.equal(expense.position.data.availableCents,8000);assert.equal(expense.position.data.reservedCents,2000);assert.equal(expense.additionalWrites[0].data.recordType,'EXPENSE_RESERVATION');
+});
+test('dated cash derives immutable future controls from exact ledger rows without altering original financial data',()=>{
+ const before=position(),entry=ledger('2026-12-02'),snapshot=clone({before,entry});const p=Cash.planDatedCash({before,release:release(),orgId,today,date:'2026-12-02',actorId,operationId:'fictional-intent',accountId:'leader',deltaCents:2000,ledgerRows:[entry]});assert.deepEqual({before,entry},snapshot);assert.equal(p.additionalWrites[0].path,'financialControls/cash-income--fictional-receipt');assert.equal(p.additionalWrites[0].kind,'create');assert.equal(p.additionalWrites[0].data.sourcePath,entry.sourcePath);assert.equal(p.additionalWrites[0].data.amountCents,2000);assert.equal(p.position.path,'financialControls/cash--leader');
+});
+test('dated cash requires an explicitly activated matching dated baseline and exact ledger amount account and date',()=>{
+ for(const change of [input=>{input.release.state='PREPARED';},input=>{delete input.release.datedCashProtocol;},input=>{input.release.baselineId='other';},input=>{input.ledgerRows[0].data.amount=21;},input=>{input.ledgerRows[0].data.cashAccountId='foreign';},input=>{input.ledgerRows[0].data.date='2026-12-03';}]){const input={before:position(),release:release(),orgId,today,date:'2026-12-02',actorId,operationId:'fictional-intent',accountId:'leader',deltaCents:2000,ledgerRows:[ledger('2026-12-02')]};change(input);assert.throws(()=>Cash.planDatedCash(input),/BASELINE|LEDGER/);}
+});
+test('income maturity is unavailable before its due date and releases the immutable amount once on the due date',()=>{
+ assert.throws(()=>mature({businessDate:today}),/NOT_DUE/);const first=mature();assert.equal(first.status,'APPLIED');assert.equal(first.position.data.availableCents,12000);assert.equal(first.position.data.futureIncomeCents,0);assert.equal(first.claim.data.id,'cash-maturity--cash-income--fictional-receipt');assert.equal(first.claim.kind,'create');const second=mature({before:first.position.data,existingClaim:{...first.claim.data,acceptedAt:{serverTimestamp:true}}});assert.equal(second.status,'ALREADY_APPLIED');assert.deepEqual(second.writes,[]);assert.equal(second.position.data.availableCents,12000);
+});
+test('expense maturity clears only its reservation and never debits or credits spendable cash a second time',()=>{
+ const control=futureControl('EXPENSE_RESERVATION'),before={...position(),availableCents:8000,reservedCents:2000},p=mature({before,control,source:ledger('2026-12-02','EGRESO').data});assert.equal(p.position.data.availableCents,8000);assert.equal(p.position.data.reservedCents,0);assert.equal(p.position.data.futureIncomeCents,0);
+});
+test('maturity cannot use a foreign baseline altered source ledger or conflicting prior claim to create arbitrary liquidity',()=>{
+ for(const change of [args=>{args.control.baselineId='foreign';},args=>{args.source.amount=30;},args=>{args.source.cashAccountId='foreign';},args=>{args.source.date='2026-12-03';},args=>{args.control.amountCents=3000;},args=>{args.existingClaim={id:'cash-maturity--cash-income--fictional-receipt',amountCents:999};}]){const args={control:futureControl(),source:ledger('2026-12-02').data};change(args);assert.throws(()=>mature(args),/BASELINE|LEDGER|COLLISION/);}
+});
+test('trusted baseline hashed controls can mature original ledger identifiers without rewriting or narrowing them',()=>{
+ const id='original-client-receipt-'+('ñ'.repeat(150)),source=ledger('2026-12-02','INGRESO',id).data,control={...futureControl(),id:'cash-income--'+'a'.repeat(40),sourcePath:'orgs/'+orgId+'/entries/'+id,sourceSHA256:'b'.repeat(64),provenance:{snapshotReadTime:'2026-12-01T12:00:00Z'}},snapshot=clone({control,source}),p=mature({control,source});assert.equal(p.position.data.availableCents,12000);assert.deepEqual({control,source},snapshot);assert.ok(p.writes.every(w=>w.path.startsWith('financialControls/')));
+});

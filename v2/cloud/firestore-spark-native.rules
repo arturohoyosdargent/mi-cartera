@@ -89,23 +89,37 @@ service cloud.firestore {
     function npMember(o) { return signedIn() && v2Org(o) && npGet(o, 'members', request.auth.uid).active == true; }
     function npPad(n) { return (n<10?'0':'')+string(n); }
     function npToday() { let t=request.time-duration.value(5,'h'); return string(t.year())+'-'+npPad(t.month())+'-'+npPad(t.day()); }
-    function npCommercialLive(o,c) { return (!exists(/databases/$(database)/documents/orgs/$(o)/routes/$(c.routeId)) || npGet(o,'routes',c.routeId).get('active',true)!=false) && (c.get('workerId','')=='' || !exists(/databases/$(database)/documents/orgs/$(o)/routes/$(c.workerId)) || npGet(o,'routes',c.workerId).get('active',true)!=false); }
+    function npCommercialRoute(o,id) {
+      let path=/databases/$(database)/documents/orgs/$(o)/routes/$(id);
+      let route=get(path);
+      return exists(path)?route.data.recordType=='ROUTE' && route.data.active==true:true;
+    }
+    function npCommercialWorker(o,c) {
+      let path=/databases/$(database)/documents/orgs/$(o)/routes/$(c.workerId);
+      let worker=get(path);
+      return exists(path)?worker.data.recordType=='WORKER' && worker.data.active==true && worker.data.routeId==c.routeId:true;
+    }
+    function npCommercialLive(o,c) { return npCommercialRoute(o,c.routeId) && (c.get('workerId','')==''?true:npCommercialWorker(o,c)); }
+    function npWorkerActor(o,c,m) {
+      let worker=npGet(o,'routes',m.workerId);
+      let route=npGet(o,'routes',c.routeId);
+      return m.workerId is string && m.routeIds is list && c.get('workerId','')==m.workerId && c.routeId in m.routeIds
+        && worker.recordType=='WORKER' && worker.active==true && worker.authUid==request.auth.uid && worker.routeId==c.routeId
+        && route.recordType=='ROUTE' && route.active==true;
+    }
     function npActor(o, c) {
       let m = npGet(o, 'members', request.auth.uid);
       return signedIn() && v2Org(o) && m.active == true
-        && (m.role in ['admin','supervisor']
-          || (m.role == 'cobrador' && c.routeId in m.routeIds && npCommercialLive(o,c))
-          || (m.role == 'gestor' && v2Owned(o, c)));
+        && (m.role in ['admin','supervisor']?true
+          :m.role=='cobrador'?c.routeId in m.routeIds && npCommercialLive(o,c)
+          :m.role=='gestor'?npWorkerActor(o,c,m):false);
     }
-    function npOpen(c) { return c.status == 'ACTIVO' && c.get('tombstone', false) == false
+    function npOpen(c) { return c.status == 'ACTIVO' && c.get('tombstone', false) == false && c.get('deletedAt','') in ['',null]
       && c.get('noReplay', false) == false && c.get('renewedTo', '') == ''
       && c.get('administrativeClosure', {}).get('noReplay', false) == false; }
     function npProposal(o, p, id) {
       let c = npGet(o, 'credits', p.creditId);
-      let pay = p.payment;
-      let e = p.entry;
-      let a = p.audit;
-      return p.keys().hasOnly(['id','protocol','actorId','creditId','paymentId','entryId','auditId','expectedVersion','amountCents','credit','payment','entry','audit'])
+      return p.keys().hasOnly(['id','protocol','actorId','creditId','paymentId','entryId','auditId','expectedVersion','amountCents','credit','payment','entry','audit','moraAmountCents','moraPaymentId','moraEntryId','moraOverdueIndex','moraPayment','moraEntry'])
         && p.id == id && npKey(id) && npKey(p.creditId) && npKey(p.paymentId) && npKey(p.entryId) && npKey(p.auditId)
         && p.protocol == 'spark-payment-v1' && p.actorId == request.auth.uid && npActor(o, c) && npOpen(c)
         && p.expectedVersion is int && p.expectedVersion == c.version && p.expectedVersion >= 1
@@ -115,23 +129,78 @@ service cloud.firestore {
         && c.schedule is list && c.schedule.size() > 0 && p.credit.schedule is list && p.credit.schedule.size() == c.schedule.size()
         && npMoney(c.capital) && npMoney(c.get('principalPaid',0)) && npMoney(c.get('interestPaid',0)) && npMoney(c.get('penaltyPaid',0))
         && p.credit.penaltyPaid == c.get('penaltyPaid',0)
-        && p.amountCents is int && p.amountCents > 0 && npMoney(pay.amount) && npCents(pay.amount) == p.amountCents
-        && pay.keys().hasOnly(['id','creditId','clientId','routeId','userId','workerId','workerAttribution','amount','date','concept','capitalAmount','interestAmount','penaltyAmount','operationId','version','installmentNumber','installmentNo','installmentFrom','installmentTo','totalInstallments','installmentApplications','balanceAfterPayment','cashMovementId','method'])
-        && pay.id == p.paymentId && pay.operationId == id && pay.creditId == c.id && pay.clientId == c.clientId
+        && p.amountCents is int && p.amountCents > 0 && npMoney(p.payment.amount) && npCents(p.payment.amount) == p.amountCents
+        && (!p.keys().hasAny(['moraAmountCents','moraPaymentId','moraEntryId','moraOverdueIndex','moraPayment','moraEntry'])
+          || p.keys().hasAll(['moraAmountCents','moraPaymentId','moraEntryId','moraOverdueIndex','moraPayment','moraEntry']) && p.moraPayment is map && p.moraEntry is map);
+    }
+    // Immutable preparation splits validation across small requests. First-row
+    // certificates require every authorization, so preparation grants no money.
+    function npLedger(o,p) {
+      let c=npGet(o,'credits',p.creditId);
+      let pay=p.payment;
+      let e=p.entry;
+      return pay.keys().hasOnly(['id','creditId','clientId','routeId','userId','workerId','workerAttribution','amount','date','concept','capitalAmount','interestAmount','penaltyAmount','operationId','version','installmentNumber','installmentNo','installmentFrom','installmentTo','totalInstallments','installmentApplications','balanceAfterPayment','cashMovementId','method','updatedAt','agreedMoraAmount','moraPaymentId'])
+        && pay.id == p.paymentId && pay.operationId == p.id && pay.creditId == c.id && pay.clientId == c.clientId
         && pay.userId == p.actorId && pay.routeId == c.routeId && pay.workerId == c.get('workerId','')
         && pay.workerAttribution == {'source':'CREDIT_ASSIGNMENT_AT_PAYMENT'}
         && pay.concept == 'CUOTA' && pay.version == 1 && pay.cashMovementId == p.entryId
         && pay.date is string && pay.date == npToday()
         && npMoney(pay.capitalAmount) && npMoney(pay.interestAmount) && pay.penaltyAmount == 0
-        && e.keys().hasOnly(['id','ref','amount','date','type','concept','routeId','version','actorId','operationId','creditId','cashAccountId'])
+        && e.keys().hasOnly(['id','ref','amount','date','type','concept','routeId','version','actorId','userId','operationId','creditId','cashAccountId','updatedAt'])
         && e.id == p.entryId && e.ref == pay.id && e.amount == pay.amount && e.date == pay.date
         && e.type == 'INGRESO' && e.concept == 'COBRO_CUOTA' && e.version == 1
-        && e.routeId == c.routeId && e.creditId == c.id && e.actorId == p.actorId && e.operationId == id
+        && e.routeId == c.routeId && e.creditId == c.id && e.actorId == p.actorId && e.get('userId',p.actorId)==p.actorId && e.operationId == p.id
         && e.cashAccountId == (c.get('workerId','') == '' ? 'leader' : c.workerId)
-        && a.id == p.auditId && a.actorId == p.actorId && a.role == npGet(o,'members',request.auth.uid).role
-        && a.action in ['PAYMENT','PAYMENT_RECORDED'] && a.entityType == 'PAYMENT' && a.entityId == pay.id && a.operationId == id && a.version == 1
-        && a.detail.amount == pay.amount && a.detail.get('creditId', c.id) == c.id
-        && a.detail.get('capitalAmount', pay.capitalAmount) == pay.capitalAmount && a.detail.get('interestAmount', pay.interestAmount) == pay.interestAmount;
+        && (p.get('moraPayment',null)!=null || !pay.keys().hasAny(['agreedMoraAmount','moraPaymentId']));
+    }
+    function npAudit(o,p) {
+      let a=p.audit;
+      let pay=p.payment;
+      return a.id == p.auditId && a.actorId == p.actorId && a.role == npGet(o,'members',request.auth.uid).role
+        && a.action in ['PAYMENT','PAYMENT_RECORDED'] && a.entityType == 'PAYMENT' && a.entityId == pay.id && a.operationId == p.id && a.version == 1
+        && a.detail.amount == pay.amount && a.detail.get('creditId', p.creditId) == p.creditId
+        && a.detail.get('capitalAmount', pay.capitalAmount) == pay.capitalAmount && a.detail.get('interestAmount', pay.interestAmount) == pay.interestAmount
+        && (p.get('moraPayment',null)!=null || !a.detail.keys().hasAny(['moraAmount','moraPaymentId','totalReceived','moraWithinAgreement']));
+    }
+    function npMora(o,p) {
+      let c=npGet(o,'credits',p.creditId);
+      let pay=p.moraPayment;
+      let e=p.moraEntry;
+      let old=c.schedule[p.moraOverdueIndex];
+      let amount=p.moraAmountCents;
+      return npGet(o,'members',request.auth.uid).role in ['admin','supervisor']
+        && p.keys().hasAll(['moraAmountCents','moraPaymentId','moraEntryId','moraOverdueIndex','moraPayment','moraEntry'])
+        && amount is int && amount>0 && amount+p.amountCents<=900000000000
+        && npKey(p.moraPaymentId) && npKey(p.moraEntryId) && p.moraPaymentId!=p.paymentId && p.moraEntryId!=p.entryId
+        && p.moraOverdueIndex is int && p.moraOverdueIndex>=0 && p.moraOverdueIndex<c.schedule.size()
+        && ncDay(old.date) && old.date<p.payment.date && npMoney(old.get('balance',old.amount)) && old.get('balance',old.amount)>0
+        && pay.keys().hasOnly(['id','creditId','clientId','routeId','userId','workerId','workerAttribution','amount','date','concept','capitalAmount','interestAmount','penaltyAmount','operationId','version','normalPaymentId','balanceAfterPayment','cashMovementId','nativePaymentOperationId','method','updatedAt'])
+        && pay.id==p.moraPaymentId && pay.creditId==p.creditId && pay.clientId==c.clientId && pay.routeId==c.routeId
+        && pay.userId==p.actorId && pay.workerId==c.get('workerId','') && pay.workerAttribution==p.payment.workerAttribution
+        && npMoney(pay.amount) && npCents(pay.amount)==amount && pay.date==p.payment.date && pay.concept=='MORA'
+        && pay.capitalAmount==0 && pay.interestAmount==0 && pay.penaltyAmount==pay.amount
+        && pay.operationId==p.id+'-mora' && pay.nativePaymentOperationId==p.id && pay.version==1 && pay.normalPaymentId==p.paymentId
+        && pay.balanceAfterPayment==p.payment.balanceAfterPayment && pay.cashMovementId==p.moraEntryId
+        && e.keys().hasOnly(['id','ref','amount','date','type','concept','routeId','version','actorId','userId','operationId','creditId','cashAccountId','nativePaymentOperationId','updatedAt'])
+        && e.id==p.moraEntryId && e.ref==pay.id && e.amount==pay.amount && e.date==pay.date && e.type=='INGRESO' && e.concept=='COBRO_MORA'
+        && e.routeId==c.routeId && e.version==1 && e.actorId==p.actorId && e.get('userId',p.actorId)==p.actorId
+        && e.operationId==p.id+'-mora' && e.nativePaymentOperationId==p.id && e.creditId==p.creditId && e.cashAccountId==p.entry.cashAccountId
+        && p.payment.agreedMoraAmount==pay.amount && p.payment.moraPaymentId==pay.id
+        && p.audit.detail.moraAmount==pay.amount && p.audit.detail.moraPaymentId==pay.id && p.audit.detail.moraWithinAgreement==true
+        && npMoney(p.audit.detail.totalReceived) && npCents(p.audit.detail.totalReceived)==p.amountCents+amount;
+    }
+    function npAuthorized(o,p,kind) {
+      let a=npGet(o,'paymentAuthorizations',p.id+'--'+kind);
+      return a.operationId==p.id && a.actorId==p.actorId && a.kind==kind && a.creditId==p.creditId && a.expectedVersion==p.expectedVersion;
+    }
+    function npAuthorization(o,a,id) {
+      let p=npGet(o,'paymentProposals',a.operationId);
+      let c=npGet(o,'credits',p.creditId);
+      return a.keys().hasOnly(['id','protocol','operationId','actorId','creditId','expectedVersion','kind'])
+        && a.id==id && id==p.id+'--'+a.kind && a.protocol=='spark-payment-v1'
+        && a.actorId==request.auth.uid && a.actorId==p.actorId && a.creditId==p.creditId && a.expectedVersion==p.expectedVersion
+        && npActor(o,c) && npOpen(c) && c.version==p.expectedVersion
+        && (a.kind=='ledger'?npLedger(o,p):a.kind=='audit'?npAudit(o,p):a.kind=='mora'&&p.get('moraPayment',null)!=null&&npMora(o,p));
     }
     function npDelta(old, amount, before) { return npMin(npCents(old.get('balance', old.amount)), npMax(0, amount - before)); }
     function npApp(a, number, used, bal) { return a.keys().hasOnly(['number','amount','balanceBefore','balanceAfter','status']) && a.number==number && a.amount==used / 100.0 && a.balanceBefore==bal / 100.0 && a.balanceAfter==(bal-used) / 100.0 && a.status==(bal==used?'PAGADA':'PARCIAL'); }
@@ -164,14 +233,15 @@ service cloud.firestore {
         && d.applicationPrefix is list && d.applicationPrefix.size()==d.prefix.size()
         && d.prefix[0]==previous.prefix[previous.prefix.size()-1]
         && d.applicationPrefix[0]==previous.applicationPrefix[previous.applicationPrefix.size()-1]
-        && npPartRow(c,p,d,0);
+        && (d.index==0?npAuthorized(o,p,'ledger') && npAuthorized(o,p,'audit') && (p.get('moraPayment',null)==null?true:npAuthorized(o,p,'mora')):true)
+        && npRow(c,p,d,0);
     }
     function npStamped(actual, target) { return actual.keys().hasAll(target.keys())
       && actual.diff(target).affectedKeys().hasOnly(['acceptedAt']) && actual.acceptedAt == request.time; }
     function npFinalMoney(c, p, cert) {
       let balance = cert.prefix[cert.prefix.size()-1];
       let principal = npCents(c.capital) - npCents(c.get('principalPaid',0));
-      let capital = p.amountCents == balance ? principal : npMin(principal,int(math.round(p.amountCents * principal / balance)));
+      let capital = p.amountCents == balance ? principal : npMin(principal,int(math.round(p.amountCents * 1.0 * principal / balance)));
       let applications = p.payment.installmentApplications;
       return balance > 0 && p.amountCents <= balance && principal >= 0 && principal <= balance
         && c.get('principalPaid',0) >= 0 && c.get('interestPaid',0) >= 0
@@ -192,20 +262,38 @@ service cloud.firestore {
       let cert = npGet(o,'paymentCertificates',op.certificateId);
       return op.keys().hasOnly(['id','type','protocol','actorId','status','proposalId','certificateId','writeCount','appliedAt'])
         && op.id == id && op.proposalId == id && op.type == 'PAYMENT' && op.protocol == 'spark-payment-v1'
-        && op.actorId == request.auth.uid && p.actorId == op.actorId && op.status == 'APPLIED' && op.writeCount == 4 && op.appliedAt == request.time
+        && op.actorId == request.auth.uid && p.actorId == op.actorId && op.status == 'APPLIED' && op.writeCount == (p.get('moraPayment',null)==null?4:6) && op.appliedAt == request.time
         && npMember(o) && p.audit.role == npGet(o,'members',request.auth.uid).role && p.payment.date == npToday() && npOpen(c) && c.version == p.expectedVersion
         && cert.operationId == id && cert.creditId == c.id && cert.expectedVersion == c.version && npFinalMoney(c,p,cert)
-        && npStamped(npAfter(o,'credits',p.creditId),p.credit) && npStamped(npAfter(o,'payments',p.paymentId),p.payment)
-        && npStamped(npAfter(o,'entries',p.entryId),p.entry) && npStamped(npAfter(o,'audit',p.auditId),p.audit)
-        && npCashAfter(o,id,p.entry.cashAccountId,p.amountCents);
+        && npStamped(npAfter(o,'credits',p.creditId),p.credit);
+    }
+    function npCreatedAfter(o,collection,target) {
+      return !exists(/databases/$(database)/documents/orgs/$(o)/$(collection)/$(target.id)) && npStamped(npAfter(o,collection,target.id),target);
+    }
+    // All financial writes form one mandatory cycle. Each after-link also
+    // proves create-only absence, so a previous receipt cannot satisfy it.
+    function npNext(o,p,field) {
+      return field=='credit'?npCreatedAfter(o,'payments',p.payment)
+        :field=='payment'?npCreatedAfter(o,'entries',p.entry)
+        :field=='entry'?npCreatedAfter(o,'audit',p.audit)
+        :field=='audit'&&p.get('moraPayment',null)!=null?npCreatedAfter(o,'payments',p.moraPayment)
+        :field=='moraPayment'?npCreatedAfter(o,'entries',p.moraEntry)
+        :npCashAfter(o,p.id,p.entry.cashAccountId,p.amountCents+p.get('moraAmountCents',0));
+    }
+    function npCompanionProof(o,operationId,op,collection,id) {
+      let p=npGet(o,'paymentProposals',operationId);
+      return p.actorId==request.auth.uid && op.actorId==p.actorId && op.id==operationId && op.proposalId==operationId
+        && !exists(/databases/$(database)/documents/orgs/$(o)/operations/$(operationId))
+        && (collection=='credit'?npActor(o,resource.data):true)
+        && npStamped(request.resource.data,p[collection]) && request.resource.data.id==id && npNext(o,p,collection);
     }
     function npCompanion(o, operationId, collection, id) {
-      let p = npGet(o,'paymentProposals',operationId);
       let op = npAfter(o,'operations',operationId);
-      return signedIn() && v2Org(o) && p.actorId == request.auth.uid && op.actorId == p.actorId
-        && op.protocol == 'spark-payment-v1' && op.type == 'PAYMENT' && op.status == 'APPLIED' && op.appliedAt == request.time
-        && (collection!='credit' || npActor(o,resource.data))
-        && npStamped(request.resource.data,p[collection]) && request.resource.data.id == id;
+      return op.protocol=='spark-payment-v1'?signedIn() && v2Org(o) && op.type=='PAYMENT' && op.status=='APPLIED' && op.appliedAt==request.time
+        && npCompanionProof(o,operationId,op,collection,id):false;
+    }
+    function npPaymentCompanion(o,d,collection,id) {
+      return npCompanion(o,d.get('nativePaymentOperationId',d.operationId),d.get('nativePaymentOperationId','')==''?collection:collection=='payment'?'moraPayment':'moraEntry',id);
     }
     function npMetadataType(type) { return type in ['CLIENT_CREATE','CLIENT_UPDATE','CLIENT_CREATED','CLIENT_UPDATED','ROUTE_SAVED','WORKER_SAVED','WORKER_ASSIGNMENT','CREDIT_REFERENCE_UPDATED']; }
     function npMetadataOperation(op,id) { return op.keys().hasOnly(['id','type','fingerprint','status','createdAt','appliedAt','writeCount','actorId']) && op.id==id && npMetadataType(op.type); }
@@ -224,34 +312,40 @@ service cloud.firestore {
       allow create: if signedIn() && v2Org(o) && npCertificate(o,request.resource.data,id);
       allow update,delete: if false;
     }
+    match /orgs/{o}/paymentAuthorizations/{id} {
+      allow get: if npMember(o) && (!exists(/databases/$(database)/documents/orgs/$(o)/paymentAuthorizations/$(id)) || resource.data.actorId==request.auth.uid);
+      allow create: if signedIn() && v2Org(o) && npAuthorization(o,request.resource.data,id);
+      allow update,delete: if false;
+    }
     match /orgs/{o}/credits/{id} {
       allow read: if v2Org(o) && (v2Manager(o) || (v2Collector(o) && v2AssignedRoute(o,resource.data.routeId)) || v2WorkerRead(o,resource.data));
-      allow update: if signedIn() && v2Org(o) && (npCompanion(o,request.resource.data.get('nativePaymentOperationId',''),'credit',id) || ncCreditCompanion(o,id) || (v2Manager(o) && npMetadataCredit()));
+      allow update: if signedIn() && v2Org(o) && (request.resource.data.get('nativePaymentOperationId','')!=resource.data.get('nativePaymentOperationId','')?npCompanion(o,request.resource.data.nativePaymentOperationId,'credit',id)
+        :request.resource.data.get('nativeCreditOperationId','')!=resource.data.get('nativeCreditOperationId','')?ncCreditCompanion(o,id):v2Manager(o)&&npMetadataCredit());
       allow create: if signedIn() && v2Org(o) && ncCreditCompanion(o,id);
       allow delete: if false;
     }
     match /orgs/{o}/payments/{id} {
       allow get: if npMember(o) && (!exists(/databases/$(database)/documents/orgs/$(o)/payments/$(id)) || v2Manager(o) || resource.data.userId==request.auth.uid);
       allow list: if v2Org(o) && (v2Manager(o) || (v2Collector(o) && resource.data.userId==request.auth.uid) || v2WorkerRead(o,resource.data));
-      allow create: if signedIn() && v2Org(o) && (npCompanion(o,request.resource.data.operationId,'payment',id) || ncCompanion(o,request.resource.data.operationId,'payment',id));
+      allow create: if signedIn() && v2Org(o) && (request.resource.data.concept in ['CUOTA','MORA']?npPaymentCompanion(o,request.resource.data,'payment',id):request.resource.data.concept=='INTERES'?ncCompanion(o,request.resource.data.operationId,'payment',id):false);
       allow update,delete: if false;
     }
     match /orgs/{o}/entries/{id} {
       allow get: if npMember(o) && (!exists(/databases/$(database)/documents/orgs/$(o)/entries/$(id)) || v2Manager(o) || resource.data.get('actorId','')==request.auth.uid);
       allow list: if v2Org(o) && (v2Manager(o) || v2WorkerRead(o,resource.data));
-      allow create: if signedIn() && v2Org(o) && (npCompanion(o,request.resource.data.operationId,'entry',id) || ncCompanion(o,request.resource.data.operationId,'entry',id));
+      allow create: if signedIn() && v2Org(o) && (request.resource.data.get('concept','') in ['COBRO_CUOTA','COBRO_MORA']?npPaymentCompanion(o,request.resource.data,'entry',id):request.resource.data.get('concept','')=='COBRO_INTERES'?ncCompanion(o,request.resource.data.operationId,'entry',id):false);
       allow update,delete: if false;
     }
     match /orgs/{o}/audit/{id} {
       allow get: if npMember(o) && (!exists(/databases/$(database)/documents/orgs/$(o)/audit/$(id)) || v2Manager(o) || resource.data.actorId==request.auth.uid);
       allow list: if v2Org(o) && (v2Manager(o) || resource.data.actorId==request.auth.uid && npMember(o));
-      allow create: if signedIn() && v2Org(o) && (npCompanion(o,request.resource.data.operationId,'audit',id) || ncCompanion(o,request.resource.data.operationId,'audit',id) || (v2Manager(o) && npMetadataType(request.resource.data.action) && request.resource.data.actorId==request.auth.uid));
+      allow create: if signedIn() && v2Org(o) && (npMetadataType(request.resource.data.get('action',''))?v2Manager(o)&&request.resource.data.actorId==request.auth.uid:request.resource.data.get('entityType','')=='PAYMENT'?npCompanion(o,request.resource.data.operationId,'audit',id):request.resource.data.get('entityType','')=='CREDIT'?ncCompanion(o,request.resource.data.operationId,'audit',id):false);
       allow update,delete: if false;
     }
     match /orgs/{o}/operations/{id} {
       allow get: if npMember(o) && (!exists(/databases/$(database)/documents/orgs/$(o)/operations/$(id)) || v2Manager(o) || resource.data.get('actorId','')==request.auth.uid);
       allow list: if v2Org(o) && v2Manager(o);
-      allow create: if signedIn() && v2Org(o) && (request.resource.data.get('protocol','')=='spark-payment-v1' && npBundle(o,request.resource.data,id) || request.resource.data.get('protocol','')=='spark-credit-v1' && ncBundle(o,request.resource.data,id) || (v2Manager(o) && npMetadataOperation(request.resource.data,id)));
+      allow create: if signedIn() && v2Org(o) && (request.resource.data.get('protocol','')=='spark-payment-v1'?npBundle(o,request.resource.data,id):request.resource.data.get('protocol','')=='spark-credit-v1'?ncBundle(o,request.resource.data,id):v2Manager(o)&&npMetadataOperation(request.resource.data,id));
       allow update,delete: if false;
     }
     match /orgs/{o}/clients/{id} {
@@ -259,13 +353,13 @@ service cloud.firestore {
       allow create: if v2Org(o) && v2Manager(o); allow update: if v2Org(o) && v2Manager(o); allow delete: if false;
     }
     match /orgs/{o}/expenses/{id} {
-      allow create: if signedIn() && v2Org(o) && ncCompanion(o,request.resource.data.operationId,'expense',id);
+      allow create: if signedIn() && v2Org(o) && (request.resource.data.concept in ['DESEMBOLSO_CREDITO','DESEMBOLSO_REFINANCIAMIENTO']?ncCompanion(o,request.resource.data.operationId,'expense',id):false);
       allow update,delete: if false;
     }
     match /orgs/{o}/{collection}/{id} {
       allow read: if v2Org(o) && v2Manager(o) && collection in ['capital','expenses','cashClosures','routes'];
-      allow create: if v2Org(o) && v2Manager(o) && collection=='routes' && npMetadataRoute(request.resource.data,id);
-      allow update: if v2Org(o) && v2Manager(o) && collection=='routes' && npMetadataRoute(resource.data,id) && npMetadataRoute(request.resource.data,id);
+      allow create: if collection=='routes'?v2Org(o) && v2Manager(o) && npMetadataRoute(request.resource.data,id):false;
+      allow update: if collection=='routes'?v2Org(o) && v2Manager(o) && npMetadataRoute(resource.data,id) && npMetadataRoute(request.resource.data,id):false;
       allow delete: if false;
     }
 
@@ -282,14 +376,26 @@ service cloud.firestore {
     function npCashPayment(o,op,d) {
       let p=npGet(o,'paymentProposals',op.id);
       return op.type=='PAYMENT' && op.actorId==p.actorId && d.accountId==p.entry.cashAccountId
-        && p.payment.date==npToday() && d.availableCents==resource.data.availableCents+p.amountCents;
+        && p.payment.date==npToday() && ndCounters(d,p.amountCents+p.get('moraAmountCents',0),0,0);
+    }
+    function ndCounters(d,available,reserved,future) {
+      return d.availableCents==resource.data.availableCents+available
+        && d.get('reservedCents',0)==resource.data.get('reservedCents',0)+reserved
+        && d.get('futureIncomeCents',0)==resource.data.get('futureIncomeCents',0)+future;
+    }
+    function ndFutureAfter(o,operationId,id) {
+      let d=npAfter(o,'financialControls',id);
+      return d.id==id && d.protocol=='spark-dated-cash-v1' && d.operationId==operationId && d.acceptedAt==request.time;
     }
     function npCashCredit(o,op,d) {
       let p=npGet(o,'creditProposals',op.id);
       let delta=p.entry!=null?npCents(p.entry.amount):p.expense!=null?-npCents(p.expense.amount):0;
+      let date=p.type=='CREDIT_CREATE'?p.expense.date:p.credit.date;
       return op.type==p.type && op.actorId==p.actorId && d.accountId=='leader'
-        && (p.type=='CREDIT_CREATE'?p.expense.date:p.credit.date)==npToday()
-        && d.availableCents==resource.data.availableCents+delta;
+        && (date<=npToday() && ndCounters(d,delta,0,0)
+          || date>npToday() && (delta==0 && ndCounters(d,0,0,0)
+            || p.entry!=null && ndCounters(d,0,0,delta) && ndFutureAfter(o,op.id,'cash-income--'+p.entry.id)
+            || p.expense!=null && ndCounters(d,delta,-delta,0) && ndFutureAfter(o,op.id,'cash-reservation--'+p.expense.id)));
     }
     function npCashUpdate(o,d,id) {
       let before=resource.data;
@@ -299,11 +405,13 @@ service cloud.firestore {
         && release.protocol=='SPARK_NATIVE_BASELINE' && release.state=='ACTIVE' && release.orgId==o
         && release.projectId==request.auth.token.aud && before.baselineId==release.baselineId
         && before.recordType=='CASH_POSITION' && before.baselineId is string && before.asOf<=npToday()
-        && d.diff(before).affectedKeys().hasOnly(['availableCents','version','lastOperationId','acceptedAt'])
+        && d.diff(before).affectedKeys().hasOnly(['availableCents','reservedCents','futureIncomeCents','version','lastOperationId','acceptedAt'])
         && d.availableCents is int && d.availableCents>=0 && d.availableCents<=900000000000
+        && d.get('reservedCents',0) is int && d.get('reservedCents',0)>=0 && d.get('reservedCents',0)<=900000000000
+        && d.get('futureIncomeCents',0) is int && d.get('futureIncomeCents',0)>=0 && d.get('futureIncomeCents',0)<=900000000000
         && d.version==before.version+1 && d.acceptedAt==request.time && d.lastOperationId!=before.lastOperationId
         && op.id==d.lastOperationId && op.actorId==request.auth.uid && op.status=='APPLIED' && op.appliedAt==request.time
-        && (op.protocol=='spark-payment-v1'?npCashPayment(o,op,d):op.protocol=='spark-credit-v1'?npCashCredit(o,op,d):op.protocol=='spark-partners-v1'&&nsCash(o,op,d));
+        && (op.protocol=='spark-payment-v1'?npCashPayment(o,op,d):op.protocol=='spark-credit-v1'?npCashCredit(o,op,d):op.protocol=='spark-manual-cash-v1'?nmCash(o,op,d):op.protocol=='spark-partners-v1'&&nsCash(o,op,d));
     }
     function npCashRead(o,d) {
       let m=npGet(o,'members',request.auth.uid);
@@ -311,10 +419,128 @@ service cloud.firestore {
         || d.accountId!='leader' && (m.get('workerId','')==d.accountId
           || m.role=='cobrador' && npGet(o,'routes',d.accountId).routeId in m.routeIds));
     }
+    function ndRelease(o,baselineId) {
+      let r=npGet(o,'financialControls','release');
+      return r.protocol=='SPARK_NATIVE_BASELINE' && r.state=='ACTIVE' && r.orgId==o && r.projectId==request.auth.token.aud
+        && r.datedCashProtocol=='spark-dated-cash-v1' && r.baselineId==baselineId;
+    }
+    function ndControl(o,d,id) {
+      let income=d.recordType=='FUTURE_INCOME';
+      let parts=d.sourcePath.split('/');
+      let source=npAfter(o,parts[2],parts[3]);
+      let cash=npAfter(o,'financialControls','cash--'+d.accountId);
+      let op=npAfter(o,'operations',d.operationId);
+      return npMember(o) && d.keys().hasOnly(['id','protocol','recordType','state','accountId','amountCents','date','sourcePath','operationId','actorId','baselineId','version','acceptedAt'])
+        && d.id==id && (income && id=='cash-income--'+source.id && d.state=='PENDING' && parts[2]=='entries' && source.type=='INGRESO'
+          || d.recordType=='EXPENSE_RESERVATION' && id=='cash-reservation--'+source.id && d.state=='RESERVED' && parts[2]=='expenses' && source.type=='EGRESO')
+        && d.protocol=='spark-dated-cash-v1'
+        && d.version==1 && d.actorId==request.auth.uid && d.acceptedAt==request.time && ncDay(d.date) && d.date>npToday()
+        && parts.size()==4 && parts[0]=='orgs' && parts[1]==o && parts[3]==source.id
+        && source.date==d.date && source.cashAccountId==d.accountId
+        && npMoney(source.amount) && d.amountCents==npCents(source.amount) && d.amountCents>0 && source.operationId==d.operationId && source.acceptedAt==request.time
+        && op.id==d.operationId && op.actorId==d.actorId && op.protocol in ['spark-credit-v1','spark-partners-v1','spark-manual-cash-v1'] && op.status=='APPLIED' && op.appliedAt==request.time
+        && cash.protocol=='spark-cash-v1' && cash.accountId==d.accountId && cash.lastOperationId==d.operationId && cash.acceptedAt==request.time && cash.baselineId==d.baselineId
+        && ndRelease(o,d.baselineId);
+    }
+    function ndMaturityClaim(o,d,id) {
+      let control=npGet(o,'financialControls',d.controlId);
+      let income=control.recordType=='FUTURE_INCOME';
+      let parts=control.sourcePath.split('/');
+      let source=npGet(o,parts[2],parts[3]);
+      let cash=npAfter(o,'financialControls','cash--'+d.accountId);
+      return npMember(o) && d.keys().hasOnly(['id','protocol','recordType','state','controlId','sourcePath','accountId','amountCents','baselineId','actorId','version','acceptedAt'])
+        && d.id==id && id=='cash-maturity--'+control.id && d.controlId==control.id && control.id.matches('^[A-Za-z0-9_-]+$') && control.id.size()<=1450
+        && d.protocol=='spark-dated-cash-v1' && d.recordType=='CASH_MATURITY' && d.state=='APPLIED' && d.version==1 && d.actorId==request.auth.uid && d.acceptedAt==request.time
+        && control.protocol==d.protocol && (income && control.state=='PENDING' || control.recordType=='EXPENSE_RESERVATION' && control.state=='RESERVED') && control.version==1
+        && ncDay(control.date) && control.date<=npToday() && d.sourcePath==control.sourcePath && d.accountId==control.accountId && d.baselineId==control.baselineId
+        && d.amountCents==control.amountCents && d.amountCents is int && d.amountCents>0 && d.amountCents<=900000000000
+        && parts.size()==4 && parts[0]=='orgs' && parts[1]==o && source.id==parts[3]
+        && (income && parts[2]=='entries' && source.get('type','')=='INGRESO'
+          || !income && parts[2] in ['entries','expenses'] && (source.get('type','')=='EGRESO' || parts[2]=='expenses'&&!source.keys().hasAny(['type'])))
+        && source.date==control.date
+        && source.get('cashAccountId',source.get('cashAttribution',{}).get('accountId',''))==d.accountId && npMoney(source.amount) && npCents(source.amount)==d.amountCents
+        && cash.protocol=='spark-cash-v1' && cash.accountId==d.accountId && cash.baselineId==d.baselineId && cash.lastOperationId==id && cash.acceptedAt==request.time
+        && ndRelease(o,d.baselineId);
+    }
+    function ndMaturityCash(o,d,id) {
+      let b=resource.data;
+      let claim=npAfter(o,'financialControls',d.lastOperationId);
+      let control=npGet(o,'financialControls',claim.controlId);
+      let income=control.recordType=='FUTURE_INCOME';
+      return npCashRead(o,b) && id=='cash--'+d.accountId && b.protocol=='spark-cash-v1' && b.recordType=='CASH_POSITION' && b.asOf<=npToday()
+        && d.diff(b).affectedKeys().hasOnly(['availableCents','reservedCents','futureIncomeCents','version','lastOperationId','acceptedAt'])
+        && d.version==b.version+1 && d.lastOperationId!=b.lastOperationId && d.acceptedAt==request.time
+        && !exists(/databases/$(database)/documents/orgs/$(o)/financialControls/$(claim.id))
+        && claim.id==d.lastOperationId && claim.id=='cash-maturity--'+control.id && claim.actorId==request.auth.uid && claim.acceptedAt==request.time
+        && claim.protocol=='spark-dated-cash-v1' && claim.recordType=='CASH_MATURITY' && claim.accountId==d.accountId && claim.baselineId==b.baselineId
+        && control.accountId==d.accountId && control.baselineId==b.baselineId && claim.amountCents==control.amountCents
+        && d.availableCents is int && d.availableCents>=0 && d.availableCents<=900000000000
+        && d.get('reservedCents',0) is int && d.get('reservedCents',0)>=0 && d.get('futureIncomeCents',0) is int && d.get('futureIncomeCents',0)>=0
+        && (income && ndCounters(d,claim.amountCents,0,-claim.amountCents) || !income && ndCounters(d,0,-claim.amountCents,0))
+        && ndRelease(o,b.baselineId);
+    }
     match /orgs/{o}/financialControls/{id} {
-      allow get: if signedIn() && v2Org(o) && (v2Manager(o) || npCashRead(o,resource.data));
-      allow list,create,delete: if false;
-      allow update: if signedIn() && v2Org(o) && npCashUpdate(o,request.resource.data,id);
+      allow get: if signedIn() && v2Org(o) && (v2Manager(o) || (id.matches('^cash-maturity--.*$')&&!exists(/databases/$(database)/documents/orgs/$(o)/financialControls/$(id))?npMember(o):npCashRead(o,resource.data)));
+      allow list: if signedIn() && v2Org(o) && npCashRead(o,resource.data);
+      allow create: if signedIn() && v2Org(o) && id.matches('^cash-maturity--.*$') && ndMaturityClaim(o,request.resource.data,id);
+      allow create: if signedIn() && v2Org(o) && id.matches('^cash-(income|reservation)--.*$') && ndControl(o,request.resource.data,id);
+      allow delete: if false;
+      allow update: if signedIn() && v2Org(o) && (id.matches('^cash--.*$')?(request.resource.data.lastOperationId.matches('^cash-maturity--.*$')?ndMaturityCash(o,request.resource.data,id):npCashUpdate(o,request.resource.data,id)):false);
+    }
+    // Manual cash is create-only and shares the dated liquidity controls.
+    function nmLedger(op) {
+      let d=op.ledger;
+      return d.keys().hasOnly(['id','date','type','amount','category','concept','observation','ref','version','cashAccountId','operationId','nativeManualCashOperationId'])
+        && npKey(d.id) && d.type in ['INGRESO','EGRESO'] && ncDay(d.date) && npMoney(d.amount) && d.amount>0
+        && d.version==1 && d.ref==null && d.cashAccountId=='leader' && d.operationId==op.id && d.nativeManualCashOperationId==op.id
+        && d.category is string && d.category.size()>0 && d.category.size()<=120
+        && d.concept is string && d.concept.size()>0 && d.concept.size()<=500
+        && d.observation is string && d.observation.size()<=2000
+        && (op.collection=='entries' && d.type=='INGRESO' || op.collection=='expenses' && d.type=='EGRESO');
+    }
+    function nmAudit(o,op) {
+      let a=op.audit;
+      let d=op.ledger;
+      return a.keys().hasOnly(['id','actorId','role','action','entityType','entityId','operationId','detail','at','version'])
+        && npKey(a.id) && a.actorId==request.auth.uid && a.role==npGet(o,'members',request.auth.uid).role
+        && a.action=='CASH_MOVEMENT' && a.entityType=='CASH' && a.entityId==d.id && a.operationId==op.id && a.version==1
+        && a.detail=={'type':d.type,'amount':d.amount,'date':d.date,'category':d.category,'concept':d.concept,'observation':d.observation};
+    }
+    function nmBundle(o,op,id) {
+      return ncManager(o) && op.keys().hasOnly(['id','type','protocol','actorId','status','proposalId','writeCount','collection','ledger','audit','appliedAt'])
+        && npKey(id) && op.id==id && op.proposalId==id && op.protocol=='spark-manual-cash-v1' && op.type=='CASH_MOVEMENT'
+        && op.actorId==request.auth.uid && op.status=='APPLIED' && op.appliedAt==request.time && op.writeCount==2
+        && nmLedger(op) && nmAudit(o,op)
+        && npCreatedAfter(o,op.collection,op.ledger) && npCreatedAfter(o,'audit',op.audit)
+        && npCashAfter(o,id,'leader',0);
+    }
+    function nmCompanion(o,d,id,collection) {
+      let op=npAfter(o,'operations',d.operationId);
+      return ncManager(o) && op.protocol=='spark-manual-cash-v1' && op.type=='CASH_MOVEMENT' && op.id==d.operationId
+        && op.actorId==request.auth.uid && op.status=='APPLIED' && op.appliedAt==request.time
+        && !exists(/databases/$(database)/documents/orgs/$(o)/operations/$(op.id))
+        && (collection=='audit' && id==op.audit.id && npStamped(d,op.audit)
+          || collection==op.collection && id==op.ledger.id && npStamped(d,op.ledger));
+    }
+    function nmCash(o,op,d) {
+      let l=op.ledger;
+      let amount=npCents(l.amount);
+      return ncManager(o) && op.type=='CASH_MOVEMENT' && d.accountId=='leader'
+        && (l.date<=npToday() && (l.type=='INGRESO' && ndCounters(d,amount,0,0) || l.type=='EGRESO' && ndCounters(d,-amount,0,0))
+          || l.date>npToday() && (l.type=='INGRESO' && ndCounters(d,0,0,amount) && ndFutureAfter(o,op.id,'cash-income--'+l.id)
+            || l.type=='EGRESO' && ndCounters(d,-amount,amount,0) && ndFutureAfter(o,op.id,'cash-reservation--'+l.id)));
+    }
+    match /orgs/{o}/operations/{id} {
+      allow create: if signedIn() && v2Org(o) && request.resource.data.get('protocol','')=='spark-manual-cash-v1' && nmBundle(o,request.resource.data,id);
+    }
+    match /orgs/{o}/entries/{id} {
+      allow create: if signedIn() && v2Org(o) && request.resource.data.get('nativeManualCashOperationId','')!='' && nmCompanion(o,request.resource.data,id,'entries');
+    }
+    match /orgs/{o}/expenses/{id} {
+      allow create: if signedIn() && v2Org(o) && request.resource.data.get('nativeManualCashOperationId','')!='' && nmCompanion(o,request.resource.data,id,'expenses');
+    }
+    match /orgs/{o}/audit/{id} {
+      allow create: if signedIn() && v2Org(o) && request.resource.data.get('action','')=='CASH_MOVEMENT' && nmCompanion(o,request.resource.data,id,'audit');
     }
     // Standalone Spark credit v1 block. Requires the approved np* payment helpers.
     // Integrator must remove overlapping broad financial grants, reserve native
@@ -322,7 +548,7 @@ service cloud.firestore {
     // Cash baseline and uniqueness baseline are provisioned by protected CI only.
     function ncKey(id) { return id is string && id.matches('^[A-Za-z0-9_-]{1,100}$'); }
     function ncManager(o) { return npMember(o) && npGet(o,'members',request.auth.uid).role in ['admin','supervisor']; }
-    function ncOpen(c) { return c.get('tombstone',false)==false && c.get('noReplay',false)==false
+    function ncOpen(c) { return c.get('tombstone',false)==false && c.get('deletedAt','') in ['',null] && c.get('noReplay',false)==false
       && c.get('administrativeClosure',{}).get('noReplay',false)==false && c.get('status','')!='CERRADO_ADMIN'; }
     function ncDay(d) {
       let parts=d.split('-');
@@ -338,11 +564,13 @@ service cloud.firestore {
         && npMoney(c.capital) && c.capital>0 && npMoney(c.total) && c.total>0
         && (c.rate is int || c.rate is float) && c.rate>=0
         && npCents(c.total)==int(math.round(c.capital*(1+c.rate / 100.0)*100))
-        && c.term is int && c.term>0 && c.freq in ['daily','weekly','biweekly','monthly']
-        && c.schedule is list && c.schedule.size()>0 && c.term<=c.schedule.size()
+        && c.term is int && c.term>0 && c.term<=600 && c.freq in ['daily','weekly','biweekly','monthly']
+        && c.schedule is list && c.schedule.size()>0 && c.term<=c.schedule.size() && c.schedule.size()<=c.term+20
         && (p.type=='CREDIT_CREATE'||c.firstPaymentDate==c.schedule[0].date) && ncDay(c.firstPaymentDate)
         && ncDay(c.get('requestedFirstPaymentDate',c.firstPaymentDate))
-        && (c.get('restDay','')=='' || int(c.restDay)>=0 && int(c.restDay)<=6)
+        && c.get('restDay','') in ['',null,0,1,2,3,4,5,6,'0','1','2','3','4','5','6']
+        && (p.type=='CREDIT_CREATE' || ncDay(c.date) && c.get('requestedFirstPaymentDate',c.firstPaymentDate)>=c.date
+          && (c.freq!='monthly' || c.get('requestedFirstPaymentDate',c.firstPaymentDate)>c.date))
         && p.extraTotalCents is int && p.extraTotalCents>=0 && p.extraTotalCents<npCents(c.total)
         && c.get('maturity',c.schedule[c.schedule.size()-1].date)==c.schedule[c.schedule.size()-1].date;
     }
@@ -354,9 +582,9 @@ service cloud.firestore {
         && a.action==(p.type=='CREDIT_CREATE'?'CREDIT_CREATED':p.type=='REFINANCE'?'CREDIT_REFINANCED':'INTEREST_RENEWAL');
     }
     function ncCash(p,d,type,concept,ref,amount) {
-      return d.keys().hasOnly(['id','date','type','amount','concept','ref','routeId','version','actorId','operationId','creditId','cashAccountId','updatedAt','createdAt'])
+      return d.keys().hasOnly(['id','date','type','amount','concept','ref','routeId','version','actorId','userId','operationId','creditId','cashAccountId','updatedAt','createdAt'])
         && ncKey(d.id) && d.type==type && d.concept==concept && d.ref==ref && npMoney(d.amount) && d.amount>0 && d.amount==amount
-        && d.date==npToday() && d.routeId==p.credit.routeId && d.version==1 && d.actorId==p.actorId
+        && ncDay(d.date) && (p.type=='CREDIT_CREATE'||d.date==p.credit.date) && d.routeId==p.credit.routeId && d.version==1 && d.actorId==p.actorId && d.get('userId',p.actorId)==p.actorId
         && d.operationId==p.id && d.creditId==p.creditId && d.cashAccountId=='leader';
     }
     function ncClient(o,p) {
@@ -381,8 +609,11 @@ service cloud.firestore {
         && n.principalPaid==c.get('principalPaid',0) && n.penaltyPaid==c.get('penaltyPaid',0)
         && n.interestPaid==(p.type=='INTEREST_RENEWAL'?math.round((c.get('interestPaid',0)+ncInterest(c))*100) / 100.0:c.get('interestPaid',0))
         && p.credit.clientId==c.clientId && p.credit.routeId==c.get('routeId','') && p.credit.get('workerId','')==c.get('workerId','')
-        && p.credit.renewedFrom==c.id && p.credit.operationId==p.id && p.credit.date==npToday()
-        && npMoney(p.credit.previousBalance) && p.credit.previousBalance>=0 && p.audit.detail.from==c.id;
+        && p.credit.renewedFrom==c.id && p.credit.operationId==p.id && ncDay(p.credit.date)
+        && npMoney(p.credit.previousBalance) && p.credit.previousBalance>=0 && p.audit.detail.from==c.id
+        && (p.type!='INTEREST_RENEWAL' || c.schedule.size()>0 && npMoney(c.total) && c.capital>0 && c.total>0
+          && c.get('principalPaid',0)>=0 && c.get('interestPaid',0)>=0 && c.get('penaltyPaid',0)>=0
+          && c.get('principalPaid',0)<c.capital && (c.rate is int || c.rate is float) && c.rate>=0);
     }
     function ncInterestPayment(o,p) {
       let c=npGet(o,'credits',p.oldCreditId);
@@ -392,7 +623,7 @@ service cloud.firestore {
         && amount>0 && p.credit.capital==math.round((c.capital-c.get('principalPaid',0))*100) / 100.0 && p.credit.renewalMode=='INTEREST' && p.credit.netDisbursement==0
         && pay.id==p.paymentId && ncKey(pay.id) && pay.creditId==c.id && pay.clientId==c.clientId && pay.routeId==p.credit.routeId
         && pay.userId==p.actorId && pay.workerId==c.get('workerId','') && pay.workerAttribution=={'source':'CREDIT_ASSIGNMENT_AT_RENEWAL'}
-        && pay.date==npToday() && pay.concept=='INTERES' && pay.capitalAmount==0 && pay.interestAmount==amount && pay.penaltyAmount==0 && pay.amount==amount && pay.operationId==p.id && pay.version==1
+        && pay.date==p.credit.date && pay.concept=='INTERES' && pay.capitalAmount==0 && pay.interestAmount==amount && pay.penaltyAmount==0 && pay.amount==amount && pay.operationId==p.id && pay.version==1
         && p.entryId==p.entry.id && ncCash(p,p.entry,'INGRESO','COBRO_INTERES',pay.id,amount)
         && p.expenseId=='' && p.expense==null && p.audit.detail.interest==amount;
     }
@@ -411,7 +642,11 @@ service cloud.firestore {
     }
     function ncPrepared(o,p) {
       return ncManager(o) && p.actorId==request.auth.uid && p.audit.role==npGet(o,'members',request.auth.uid).role
-        && (p.type=='CREDIT_CREATE'?ncClient(o,p):npGet(o,'credits',p.oldCreditId).version==p.expectedVersion&&ncOpen(npGet(o,'credits',p.oldCreditId))&&npGet(o,'credits',p.oldCreditId).status=='ACTIVO'&&npGet(o,'credits',p.oldCreditId).get('renewedTo','')=='');
+        && (p.type=='CREDIT_CREATE'?ncClient(o,p):ncSourcePrepared(o,p));
+    }
+    function ncSourcePrepared(o,p) {
+      let c=npGet(o,'credits',p.oldCreditId);
+      return c.version==p.expectedVersion && ncOpen(c) && c.status=='ACTIVO' && c.get('renewedTo','')=='';
     }
     function ncAuthorized(o,p,kind) {
       let a=npGet(o,'creditAuthorizations',p.id+'--'+kind);
@@ -440,7 +675,7 @@ service cloud.firestore {
     function ncRegularDate(c,n,previous) {
       let start=ncDateStamp(c.get('requestedFirstPaymentDate',c.firstPaymentDate));
       let candidate=c.freq=='monthly'?ncMonthly(start,n):start+duration.value(n*(c.freq=='daily'?1:c.freq=='weekly'?7:14),'d');
-      let rest=c.get('restDay','')==''?-1:int(c.restDay);
+      let rest=c.get('restDay','') in ['',null]?-1:int(c.restDay);
       let shifted=candidate+duration.value(rest>=0&&ncWeekday(candidate)==rest?1:0,'d');
       let prior=previous==''?shifted:ncDateStamp(previous)+duration.value(1,'d');
       let due=shifted>=prior?shifted:prior;
@@ -458,7 +693,8 @@ service cloud.firestore {
     }
     function ncExtraRow(p,d,previous,r) {
       let n=d.start-d.regularPrefix[0]+1;
-      return r.number=='A'+string(n) && r.n==r.number && r.type=='ADICIONAL' && r.paymentType=='ADICIONAL'
+      return n<=20 && r.number=='A'+string(n) && r.n==r.number && r.type=='ADICIONAL' && r.paymentType=='ADICIONAL'
+        && (p.type=='CREDIT_CREATE'||r.date>=p.credit.date)
         && d.lastRegularDate==previous.lastRegularDate && d.extraPrefix[1]==d.extraPrefix[0]+npCents(r.amount);
     }
     function ncCalendarRow(p,d,previous) {
@@ -494,7 +730,8 @@ service cloud.firestore {
       let balance=r.get('balance',r.amount-paid);
       return npMoney(r.amount) && r.amount>0 && npMoney(paid) && paid>=0 && npMoney(balance) && balance>=0
         && npCents(paid)+npCents(balance)==npCents(r.amount) && d.prefix[1]==d.prefix[0]+npCents(balance)
-        && d.regularPrefix[1]==d.regularPrefix[0] && d.lastDate=='' && d.lastRegularDate=='' && d.extraPrefix==[0,0];
+        && d.regularPrefix[1]==d.regularPrefix[0]+npCents(paid) && d.lastDate=='' && d.lastRegularDate==''
+        && d.extraPrefix[1]==d.extraPrefix[0]+npCents(r.amount) && (p.type!='INTEREST_RENEWAL'||ncDay(r.date));
     }
     function ncCertificate(o,d,id) {
       let p=npGet(o,'creditProposals',d.operationId);
@@ -509,8 +746,14 @@ service cloud.firestore {
         && d.extraPrefix is list && d.extraPrefix.size()==2 && d.extraPrefix[0] is int && d.extraPrefix[1] is int
         && previous.end==d.start && d.prefix[0]==previous.prefix[previous.prefix.size()-1] && d.regularPrefix[0]==previous.regularPrefix[previous.regularPrefix.size()-1]
         && d.extraPrefix[0]==previous.extraPrefix[previous.extraPrefix.size()-1]
-        && (d.phase!='new'||d.index!=0||(ncAuthorized(o,p,'context')&&ncAuthorized(o,p,'ledger')&&ncAuthorized(o,p,'audit')))
+        && (d.phase=='new'&&d.index==0?ncAuthorized(o,p,'context')&&ncAuthorized(o,p,'ledger')&&ncAuthorized(o,p,'audit'):true)
         && (d.phase=='new'?ncNewRow(o,p,d):p.type!='CREDIT_CREATE'&&ncOldRow(o,p,d));
+    }
+    function ncOldTotals(o,p,cert) {
+      let c=npGet(o,'credits',p.oldCreditId);
+      return cert.prefix[1]>0 && cert.extraPrefix[1]==npCents(c.total)
+        && cert.regularPrefix[1]==npCents(c.get('principalPaid',0))+npCents(c.get('interestPaid',0))
+        && npCents(c.capital)-npCents(c.get('principalPaid',0))<=cert.prefix[1];
     }
     function ncNewCertificate(o,p,id) {
       let cert=npGet(o,'creditCertificates',id);
@@ -524,31 +767,30 @@ service cloud.firestore {
       let cert=rows.size()>0?npGet(o,'creditCertificates',id):{'prefix':[0,npMax(0,npCents(c.total)-npCents(c.get('principalPaid',0))-npCents(c.get('interestPaid',0))-npCents(c.get('penaltyPaid',0)))]};
       let balance=cert.prefix[1];
       return (rows.size()==0?id=='':id==p.id+'--old-'+string(rows.size()-1)&&cert.phase=='old'&&cert.operationId==p.id&&cert.actorId==p.actorId&&cert.creditId==c.id&&cert.expectedVersion==p.expectedVersion&&cert.end==rows.size())
-        && npCents(p.credit.previousBalance)==balance
+        && npCents(p.credit.previousBalance)==balance && (p.type!='INTEREST_RENEWAL'||ncOldTotals(o,p,cert))
         && (p.type=='INTEREST_RENEWAL'?p.credit.netDisbursement==0:npCents(p.credit.capital)>=balance&&npCents(p.credit.netDisbursement)==npCents(p.credit.capital)-balance);
     }
     function ncCount(p) { return 2+(p.oldCredit==null?0:1)+(p.payment==null?0:1)+(p.entry==null?0:1)+(p.expense==null?0:1); }
-    function ncIndexKey(c) {
-      return 'credit--'+c.clientId+'--'+string(npCents(c.capital))+'--'+string(npCents(c.total))+'--'+string(c.term)+'--'+c.freq+'--'+c.firstPaymentDate;
+    function ncIndexKey(p) {
+      return p.type=='CREDIT_CREATE'?'credit-intent--'+p.id:'credit-source--'+p.oldCreditId+'--v'+string(p.expectedVersion);
     }
     function ncIndexRecord(p,baselineId) {
-      return {'id':ncIndexKey(p.credit),'protocol':'spark-credit-index-v1','recordType':'CREDIT_UNIQUENESS','state':'ACTIVE',
-        'clientId':p.credit.clientId,'capitalCents':npCents(p.credit.capital),'totalCents':npCents(p.credit.total),
-        'term':p.credit.term,'freq':p.credit.freq,'firstPaymentDate':p.credit.firstPaymentDate,'creditId':p.creditId,
+      return {'id':ncIndexKey(p),'protocol':'spark-credit-intent-v2','recordType':'CREDIT_INTENT','state':'ACTIVE',
+        'clientId':p.credit.clientId,'creditId':p.creditId,'oldCreditId':p.oldCreditId,'expectedVersion':p.expectedVersion,
         'operationId':p.id,'actorId':p.actorId,'baselineId':baselineId,'version':1};
     }
     function ncIndexAfter(o,p) {
       let release=npGet(o,'financialControls','release');
-      let d=npAfter(o,'financialControls',ncIndexKey(p.credit));
+      let d=npAfter(o,'financialControls',ncIndexKey(p));
       return release.protocol=='SPARK_NATIVE_BASELINE' && release.state=='ACTIVE' && release.orgId==o
-        && release.projectId==request.auth.token.aud && release.creditIndexProtocol=='spark-credit-index-v1'
+        && release.projectId==request.auth.token.aud && release.creditIndexProtocol=='spark-credit-intent-v2'
         && npStamped(d,ncIndexRecord(p,release.baselineId));
     }
     function ncIndexCreate(o,d,id) {
       let p=npGet(o,'creditProposals',d.operationId);
       let op=npAfter(o,'operations',d.operationId);
       return ncManager(o) && p.actorId==request.auth.uid && d.actorId==request.auth.uid
-        && id==ncIndexKey(p.credit) && op.id==p.id && op.proposalId==p.id && op.actorId==p.actorId
+        && id==ncIndexKey(p) && op.id==p.id && op.proposalId==p.id && op.actorId==p.actorId
         && op.protocol=='spark-credit-v1' && op.type==p.type && op.status=='APPLIED' && op.appliedAt==request.time
         && ncIndexAfter(o,p);
     }
@@ -563,8 +805,8 @@ service cloud.firestore {
         && op.id==id && op.proposalId==id && op.type==p.type && op.protocol=='spark-credit-v1' && op.actorId==request.auth.uid && op.actorId==p.actorId
         && op.status=='APPLIED' && op.appliedAt==request.time && op.writeCount==ncCount(p) && ncManager(o)
         && p.audit.role==npGet(o,'members',request.auth.uid).role
-        && ncNewCertificate(o,p,op.newCertificateId) && (p.oldCredit==null?op.oldCertificateId=='':npStamped(npAfter(o,'credits',p.oldCreditId),p.oldCredit))
-        && npStamped(npAfter(o,'credits',p.creditId),p.credit) && npStamped(npAfter(o,'audit',p.auditId),p.audit) && ncOptionalCompanions(o,p);
+        && ncNewCertificate(o,p,op.newCertificateId) && (p.oldCredit!=null||op.oldCertificateId=='')
+        && npStamped(npAfter(o,'credits',p.creditId),p.credit);
     }
     function ncAuditDetails(p) {
       return p.type=='CREDIT_CREATE'?p.audit.detail.accepted==true&&p.audit.detail.clientId==p.credit.clientId&&p.audit.detail.capital==p.credit.capital
@@ -574,15 +816,27 @@ service cloud.firestore {
     function ncField(o,p,op,field) {
       return field=='credit'?!exists(/databases/$(database)/documents/orgs/$(o)/credits/$(p.creditId))&&ncPrepared(o,p)&&ncIndexAfter(o,p)
         :field=='oldCredit'?p.type!='CREDIT_CREATE'&&ncPrepared(o,p)&&ncRenewMoney(o,p,op.oldCertificateId)
-        :field!='audit'||npCashAfter(o,op.id,'leader',p.entry!=null?npCents(p.entry.amount):p.expense!=null?-npCents(p.expense.amount):0);
+        :field=='audit'?npCashAfter(o,op.id,'leader',p.entry!=null?npCents(p.entry.amount):p.expense!=null?-npCents(p.expense.amount):0):true;
     }
-    function ncCompanion(o,operationId,field,id) {
+    function ncNext(o,p,field) {
+      return field=='credit'&&p.oldCredit!=null?npStamped(npAfter(o,'credits',p.oldCreditId),p.oldCredit)
+        :(field=='credit'||field=='oldCredit')&&p.payment!=null?npCreatedAfter(o,'payments',p.payment)
+        :(field=='credit'||field=='oldCredit')&&p.expense!=null?npCreatedAfter(o,'expenses',p.expense)
+        :field=='payment'?npCreatedAfter(o,'entries',p.entry)
+        :field=='audit'?true:npCreatedAfter(o,'audit',p.audit);
+    }
+    function ncCompanionProof(o,operationId,op,field,id) {
       let p=npGet(o,'creditProposals',operationId);
-      let op=npAfter(o,'operations',operationId);
       return ncManager(o) && p.actorId==request.auth.uid && p.audit.role==npGet(o,'members',request.auth.uid).role
         && op.id==operationId && op.proposalId==operationId && op.actorId==p.actorId && op.type==p.type && op.protocol=='spark-credit-v1'
         && op.status=='APPLIED' && op.appliedAt==request.time && op.writeCount==ncCount(p)
-        && p[field]!=null && p[field].id==id && npStamped(request.resource.data,p[field]) && ncField(o,p,op,field);
+        && !exists(/databases/$(database)/documents/orgs/$(o)/operations/$(operationId))
+        && p[field]!=null && p[field].id==id && npStamped(request.resource.data,p[field]) && ncField(o,p,op,field) && ncNext(o,p,field);
+    }
+    function ncCompanion(o,operationId,field,id) {
+      let op=npAfter(o,'operations',operationId);
+      return op.protocol=='spark-credit-v1'?op.status=='APPLIED' && op.appliedAt==request.time
+        && ncCompanionProof(o,operationId,op,field,id):false;
     }
     function ncCreditCompanion(o,id) {
       let operationId=request.resource.data.nativeCreditOperationId;
@@ -605,7 +859,7 @@ service cloud.firestore {
       allow update,delete: if false;
     }
     match /orgs/{o}/financialControls/{id} {
-      allow create: if signedIn() && v2Org(o) && id.matches('^credit--.*$') && ncIndexCreate(o,request.resource.data,id);
+      allow create: if signedIn() && v2Org(o) && id.matches('^credit-(intent|source)--.*$') && ncIndexCreate(o,request.resource.data,id);
     }
     // Integration hooks, not standalone broad grants:
     // credits create/update: ncCreditCompanion(o,id)
@@ -777,16 +1031,19 @@ service cloud.firestore {
         && (p.expense==null||npStamped(npAfter(o,'expenses',p.expense.id),p.expense)) && (!p.financial||p.date==npToday());
     }
     function nsCompanion(o,id,field,pathId) {
-      let p=npGet(o,'partnerProposals',id);
       let op=npAfter(o,'operations',id);
-      return nsManager(o) && p.actorId==request.auth.uid && op.id==id && op.protocol=='spark-partners-v1' && op.type==p.type && op.actorId==p.actorId && op.status=='APPLIED' && op.appliedAt==request.time
+      return op.protocol=='spark-partners-v1'?op.status=='APPLIED' && op.appliedAt==request.time && nsCompanionProof(o,id,op,field,pathId):false;
+    }
+    function nsCompanionProof(o,id,op,field,pathId) {
+      let p=npGet(o,'partnerProposals',id);
+      return nsManager(o) && p.actorId==request.auth.uid && op.id==id && op.type==p.type && op.actorId==p.actorId
         && p[field]!=null && p[field].id==pathId && npStamped(request.resource.data,p[field])
         && (field!='master'||p.expectedVersion!=0||nsRegistryAfter(o,p))
         && (field!='audit'||!p.financial||npCashAfter(o,p.id,'leader',p.deltaCents));
     }
     function nsRegistryUpdate(o,d,id) { let p=npGet(o,'partnerProposals',d.lastOperationId); let op=npAfter(o,'operations',d.lastOperationId);
       return id=='partner-keys' && nsManager(o) && p.actorId==request.auth.uid && p.expectedVersion==0 && op.actorId==p.actorId && op.protocol=='spark-partners-v1' && op.type=='PARTNER_LOAN_CREATED' && op.status=='APPLIED' && op.appliedAt==request.time && nsRegistryAfter(o,p); }
-    function nsCash(o,op,d) { let p=npGet(o,'partnerProposals',op.id); return op.type==p.type && op.actorId==p.actorId && p.financial && d.accountId=='leader' && p.date==npToday() && d.availableCents==resource.data.availableCents+p.deltaCents; }
+    function nsCash(o,op,d) { let p=npGet(o,'partnerProposals',op.id); return op.type==p.type && op.actorId==p.actorId && p.financial && d.accountId=='leader' && p.date==npToday() && ndCounters(d,p.deltaCents,0,0); }
     match /orgs/{o}/partnerProposals/{id} {
       allow get: if nsManager(o) && (!exists(/databases/$(database)/documents/orgs/$(o)/partnerProposals/$(id))||resource.data.actorId==request.auth.uid);
       allow create: if signedIn() && v2Org(o) && nsProposal(o,request.resource.data,id); allow update,delete: if false;
@@ -800,12 +1057,12 @@ service cloud.firestore {
       allow create: if signedIn() && v2Org(o) && nsCertificate(o,request.resource.data,id); allow update,delete: if false;
     }
     match /orgs/{o}/entries/{id} {
-      allow create,update: if signedIn() && v2Org(o) && nsCompanion(o,request.resource.data.get('nativePartnerOperationId',''),'master',id);
+      allow create,update: if signedIn() && v2Org(o) && (request.resource.data.keys().hasAny(['nativePartnerOperationId'])?nsCompanion(o,request.resource.data.nativePartnerOperationId,'master',id):false);
     }
-    match /orgs/{o}/expenses/{id} { allow create: if signedIn() && v2Org(o) && nsCompanion(o,request.resource.data.operationId,'expense',id); }
-    match /orgs/{o}/audit/{id} { allow create: if signedIn() && v2Org(o) && nsCompanion(o,request.resource.data.operationId,'audit',id); }
-    match /orgs/{o}/operations/{id} { allow create: if signedIn() && v2Org(o) && request.resource.data.get('protocol','')=='spark-partners-v1' && nsBundle(o,request.resource.data,id); }
-    match /orgs/{o}/financialControls/{id} { allow update: if signedIn() && v2Org(o) && nsRegistryUpdate(o,request.resource.data,id); }
+    match /orgs/{o}/expenses/{id} { allow create: if signedIn() && v2Org(o) && (request.resource.data.get('category','') in ['INTERES_SOCIO','DEVOLUCION_CAPITAL_SOCIO']?nsCompanion(o,request.resource.data.operationId,'expense',id):false); }
+    match /orgs/{o}/audit/{id} { allow create: if signedIn() && v2Org(o) && (request.resource.data.get('entityType','')=='PARTNER_LOAN'?nsCompanion(o,request.resource.data.operationId,'audit',id):false); }
+    match /orgs/{o}/operations/{id} { allow create: if signedIn() && v2Org(o) && (request.resource.data.get('protocol','')=='spark-partners-v1'?nsBundle(o,request.resource.data,id):false); }
+    match /orgs/{o}/financialControls/{id} { allow update: if signedIn() && v2Org(o) && (id=='partner-keys'?nsRegistryUpdate(o,request.resource.data,id):false); }
 // Legacy V1 rules remain unchanged in behavior, but explicitly exclude the V2 pilot org
     // so overlapping Firestore matches cannot broaden V2 permissions.
     match /users/{uid} {
