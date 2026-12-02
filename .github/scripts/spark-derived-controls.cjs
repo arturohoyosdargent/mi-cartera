@@ -5,7 +5,7 @@ const {hash}=require('./spark-derived-baseline.cjs');
 const SHA=/^[a-f0-9]{64}$/;
 const KEY=/^[A-Za-z0-9_-]{1,100}$/;
 const CONTROL=/^[A-Za-z0-9_-]{1,1500}$/;
-const TYPES=new Set(['CASH_POSITION','FUTURE_INCOME','EXPENSE_RESERVATION','CREDIT_BASELINE']);
+const TYPES=new Set(['CASH_POSITION','FUTURE_INCOME','EXPENSE_RESERVATION','CREDIT_BASELINE','PARTNER_KEY_INDEX']);
 function need(ok,code,detail=''){if(!ok){const e=new Error(code+(detail?': '+detail:''));e.code=code;throw e;}}
 const copy=value=>JSON.parse(JSON.stringify(value));
 function validate(plan,approval,adapter,batchSize){

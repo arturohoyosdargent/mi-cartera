@@ -1,0 +1,5 @@
+Retained selected PASS observations; approved suites were not rerun.
+Original local log SHA256: e1208d9d92e6d8e3f1011e84ae2a4324a812e382ac1a36ea6eeac13614c4de33
+✔ baseline preserves extra-installment labels, canceled expenses and zero-value historical partner masters without changing actual cash (30.9767ms)
+✔ extra installment labels cannot excuse duplicate extras or a changed monetary balance (4.0889ms)
+✔ noncash refinancing is admitted only with the exact predecessor, successor and net cash disbursement (1.1373ms)

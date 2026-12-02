@@ -1,0 +1,118 @@
+{
+  "schemaVersion": 1,
+  "baseApprovedSha": "cddc81ea27100cfa8db53b3870a73107558aa56f",
+  "approvedPublicationControlSha": "315ea78e7f963cf6409d25570f3163b4f54b816a",
+  "build": "v2-pilot-20261202-socios-caja-1",
+  "validationMode": "ISOLATED_AUTOMATED",
+  "physicalAndroid": false,
+  "previousApprovedWorkReused": true,
+  "originalFinancialWrites": 0,
+  "newHistoricalInterestExpenses": 0,
+  "billingEnabled": false,
+  "privateReconciliationProofSHA256": "46032cb1a481a2daed4f653e8fc77521b604739fd75d821aa8ddc18a0c475b5d",
+  "files": {
+    ".github/release/critical-evidence/bulk-atomic-green.log": "356122d8d0c92b930047454a61a7c7e7a0b6f126723b3217f228d55fbfb8b1d4",
+    ".github/release/critical-evidence/bulk-baseline-correction.log": "b67752ef962bdb177781694984cc40cdf9bf782e186d1aca780e484bb9f52c24",
+    ".github/release/critical-evidence/bulk-ordering-green.log": "510aa24f5aa9fc09b741347df76ca5d929a08e8e1df602328f99c35d6edd8fb0",
+    ".github/release/critical-evidence/bulk-pinned-final-green.log": "70013468a9ae403f98b66b8e79bef6a0bb06e0e119637cb3a980128a96f65df7",
+    ".github/release/critical-evidence/partner-backdate-engine.log": "c84c4504bc137ac4131bd22a779b360227533ba76b4949b8d4974efb768047c0",
+    ".github/release/critical-evidence/partner-interest-correction-green.log": "59a6d409e1a5ba11d4ab4593d600c44acb58b83215dfd7a4133670c128c12031",
+    ".github/release/critical-evidence/partner-interest-date-green.log": "976e6bb65188e7c0bc610013692e6cd0da6d27fd76f9bef7c6dcdcb3535d09ab",
+    ".github/release/critical-evidence/partner-two-device-browser.log": "c6b416fdb82cb068c1c3915db6a36a9c09215886da936fbdba6047327370b989",
+    ".github/scripts/deploy-hosting-wif.cjs": "fe1702d5c58caab1d2a0e6fe50fdcd818d4992b3bd53373d633203918fa1f34a",
+    ".github/scripts/deploy-hosting-wif.spec.cjs": "e84431f47a7246b9467f88f6f6b2386f19bd91cb26e24fedb2c44a0616687cd6",
+    ".github/scripts/spark-bulk-baseline-correction.spec.cjs": "d9507380b115606acc9c6b47da1f70d1709bf6115dd423ffb3bf3f9ecafaf479",
+    ".github/scripts/spark-bulk-fixture.cjs": "fc3f0574da8b19ed209cb422f25fdd3546926c4f45fcb606a3857d2c8bc07136",
+    ".github/scripts/spark-bulk-reconciliation-firestore.cjs": "bd690d9073d536e78cf83135a70fc7a5ba4443ed407ae2babd85ec2bdead963d",
+    ".github/scripts/spark-bulk-reconciliation-firestore.spec.cjs": "9948368cf7ed4232c9b54dc7dae4a1148564e8cbd054b5f61821215375c2e764",
+    ".github/scripts/spark-bulk-reconciliation.cjs": "609e64022546e41fe9d9f748637607af2860085aebb7d5bc89c84f7d49c66cce",
+    ".github/scripts/spark-bulk-reconciliation.spec.cjs": "6a9936ef04603b9e9d0f1e79e38498c59acc4be54829de5c7631945a43586b87",
+    ".github/scripts/spark-derived-baseline.cjs": "c3c92f395673ddaff6c2b8ebfb94b39b85f558373847ac1afd853208a5aefe70",
+    ".github/scripts/spark-derived-controls.cjs": "72757ec8dd534cb12c2bd095648592323a0ce1d30ce1e284c066832a80062210",
+    ".github/scripts/spark-historical-payment-link.cjs": "0b15ab19d04000cb87c4b1fdaad1d92b8036ac611131568068a77b0ef544048a",
+    ".github/scripts/verify-retained-financial-qa.cjs": "c154288d007a304cf1c38ec3b0f39ac5c3cc371af26218e9ff5795559e08f157",
+    ".github/workflows/deploy-v2-firebase.yml": "57a82f271dc21d6791fb2830d39e7ee7b2b5f15e93020eb7c4b781dbf8f0826b",
+    "v2/app/cash-menu-v2.js": "d5d4bee205906a86c320b93dbe84febf1ad76bd7160235a6d6c3bd9507dd370a",
+    "v2/app/cloud/spark-native-partners.js": "2b7a4f3e9455ea08e84e9a1195a4f1479fd9e532665cd03430fed85c9a7714a6",
+    "v2/app/index.html": "c0c5aa25caa996bd80a9635ede24fa35b06eadc7915b0f910663600abe6f6834",
+    "v2/app/release.json": "ddb216ca60d7b8a42712a5150788af263986572c5f373e066764f4600518be40",
+    "v2/app/service-worker.js": "fc336979b5616944a2d89374c2031ae652f98599b1215980a4dbe6b133c6a961",
+    "v2/app/version-guard.js": "71a7441e1f069894de8d568e13a91c765478ab8489b8c176c2afb4a5667d08a8",
+    "v2/cloud/firestore-spark-native.rules": "637dc20df3fb8361d04f8e1768e750cfdbaa32603bf4a1335210d4e6480a769b",
+    "v2/cloud/spark-native-partners.js": "2b7a4f3e9455ea08e84e9a1195a4f1479fd9e532665cd03430fed85c9a7714a6",
+    "v2/tests/partner-interest-cash-correction.spec.cjs": "31e83288cb3cc080f0c5e5e605ba142386f74e9b44f0818c096de2f33cadd4da",
+    "v2/tests/partner-interest-cash-fixture.cjs": "340c6bcecae20b985e53048c89679c9961296909aa141eaa309762d41814db12"
+  },
+  "logChecks": [
+    {
+      "family": "CASH_AVAILABILITY",
+      "path": ".github/release/critical-evidence/partner-interest-correction-green.log",
+      "sha256": "59a6d409e1a5ba11d4ab4593d600c44acb58b83215dfd7a4133670c128c12031",
+      "mustContain": [
+        "✔ partner interest expense reduces both cash and availability while settling the liability exactly once (49.4999ms)",
+        "✔ capital returns debit cash without being recorded as interest or financial expense (7.0118ms)"
+      ]
+    },
+    {
+      "family": "HISTORICAL_DATE_SPARK",
+      "path": ".github/release/critical-evidence/partner-interest-date-green.log",
+      "sha256": "976e6bb65188e7c0bc610013692e6cd0da6d27fd76f9bef7c6dcdcb3535d09ab",
+      "mustContain": [
+        "✔ Spark accepts an original-date partner interest payment with one expense and one cash debit, including replay (15.9541ms)"
+      ]
+    },
+    {
+      "family": "HISTORICAL_DATE_SPARK",
+      "path": ".github/release/critical-evidence/partner-backdate-engine.log",
+      "sha256": "c84c4504bc137ac4131bd22a779b360227533ba76b4949b8d4974efb768047c0",
+      "mustContain": [
+        "PASS actual Spark security rules apply a backdated partner interest expense and debit cash once on replay"
+      ]
+    },
+    {
+      "family": "BULK_ATOMICITY",
+      "path": ".github/release/critical-evidence/bulk-atomic-green.log",
+      "sha256": "356122d8d0c92b930047454a61a7c7e7a0b6f126723b3217f228d55fbfb8b1d4",
+      "mustContain": [
+        "✔ one server transaction creates the complete batch and its original-date interest expense exactly once (39.6429ms)",
+        "✔ a changed original aborts the complete batch before any create or cash movement (5.5942ms)",
+        "✔ a modified existing interest expense blocks all unrelated historical certificates (2.0724ms)"
+      ]
+    },
+    {
+      "family": "BULK_ATOMICITY",
+      "path": ".github/release/critical-evidence/bulk-pinned-final-green.log",
+      "sha256": "70013468a9ae403f98b66b8e79bef6a0bb06e0e119637cb3a980128a96f65df7",
+      "mustContain": [
+        "✔ a pinned metadata-only preview is applied and recognized on retry without retaining raw records (57.9847ms)"
+      ]
+    },
+    {
+      "family": "BULK_ATOMICITY",
+      "path": ".github/release/critical-evidence/bulk-ordering-green.log",
+      "sha256": "510aa24f5aa9fc09b741347df76ca5d929a08e8e1df602328f99c35d6edd8fb0",
+      "mustContain": [
+        "✔ snapshot ordering cannot change the approved batch or original-data fingerprint (43.9077ms)"
+      ]
+    },
+    {
+      "family": "BASELINE_COMPATIBILITY",
+      "path": ".github/release/critical-evidence/bulk-baseline-correction.log",
+      "sha256": "b67752ef962bdb177781694984cc40cdf9bf782e186d1aca780e484bb9f52c24",
+      "mustContain": [
+        "✔ baseline preserves extra-installment labels, canceled expenses and zero-value historical partner masters without changing actual cash (30.9767ms)",
+        "✔ extra installment labels cannot excuse duplicate extras or a changed monetary balance (4.0889ms)",
+        "✔ noncash refinancing is admitted only with the exact predecessor, successor and net cash disbursement (1.1373ms)"
+      ]
+    },
+    {
+      "family": "SYNC_PC_ANDROID",
+      "path": ".github/release/critical-evidence/partner-two-device-browser.log",
+      "sha256": "c6b416fdb82cb068c1c3915db6a36a9c09215886da936fbdba6047327370b989",
+      "mustContain": [
+        "PASS PC payment creates one financial expense and synchronizes exact cash/history to Android Chrome",
+        "PASS Android payment after reload synchronizes cash, financial expense and partner history back to PC without duplicate or capital return"
+      ]
+    }
+  ]
+}

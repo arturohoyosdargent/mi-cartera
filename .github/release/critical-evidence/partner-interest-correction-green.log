@@ -1,0 +1,5 @@
+Retained selected PASS observations; approved suites were not rerun.
+Original local log SHA256: 1554c501b029ae8a8554e90d63ec3a74b65403eaae8c3ce301095933812b392e
+The separate historical-date case was corrected and is covered by partner-interest-date-green.log and partner-backdate-engine.log.
+✔ partner interest expense reduces both cash and availability while settling the liability exactly once (49.4999ms)
+✔ capital returns debit cash without being recorded as interest or financial expense (7.0118ms)

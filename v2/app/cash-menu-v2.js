@@ -206,7 +206,7 @@
       receivables:pendingAccounts(activeRecords, asOf, portfolioValid), warnings:[...new Set(warnings)],
       today:{income:sum(todayRows,row=>row.type==='INGRESO')/100,expense:sum(todayRows,row=>row.type==='EGRESO')/100,activity:amounts(todayTotals)},
       cash:{physical:physical / 100, futureExpenses:futureExpenses / 100, valid,
-        available:valid ? (physical - futureExpenses - interestDue + reservedDueInterest) / 100 : null},
+        available:valid ? (physical - futureExpenses) / 100 : null},
       period:{valid:rangeValid, from, to, opening:opening / 100, income:income / 100, expense:expense / 100, closing:(opening + income - expense) / 100, rows:selected,activity:amounts(periodTotals)},
       portfolio:{principal:portfolio / 100, activeCredits, averageCredit:activeCredits ? contractedCapital / activeCredits / 100 : null, valid:portfolioValid},
       partners:{principal:partnerPrincipal / 100, interestDue:interestDue / 100, nextMonthlyCost:nextMonthlyCost / 100, valid:partnerValid},

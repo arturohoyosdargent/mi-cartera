@@ -1,0 +1,5 @@
+Retained selected PASS observations; approved suites were not rerun.
+Original local log SHA256: a6d26bac3db9f2b4e2a0c808a9b4339fe0370e574b4a3f36cb1c2e9ebb0e0a78
+✔ one server transaction creates the complete batch and its original-date interest expense exactly once (39.6429ms)
+✔ a changed original aborts the complete batch before any create or cash movement (5.5942ms)
+✔ a modified existing interest expense blocks all unrelated historical certificates (2.0724ms)

@@ -1,0 +1,4 @@
+Retained selected PASS observations; approved suites were not rerun.
+Original local log SHA256: 644f95be51bf81762c5a512449d9e921f4426879c829161924fb35b296f1cb98
+PASS PC payment creates one financial expense and synchronizes exact cash/history to Android Chrome
+PASS Android payment after reload synchronizes cash, financial expense and partner history back to PC without duplicate or capital return

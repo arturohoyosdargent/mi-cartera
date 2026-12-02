@@ -1,0 +1,3 @@
+Retained selected PASS observations; approved suites were not rerun.
+Original local log SHA256: 72e5cfe836fad43d555406ebb6836ec35b6aa3a805a5f36977c1824b219c511c
+✔ snapshot ordering cannot change the approved batch or original-data fingerprint (43.9077ms)

@@ -939,7 +939,7 @@ service cloud.firestore {
       let j=p.journal;
       let l=npGet(o,'entries',p.loanId).partnerLoan;
       return e.keys().hasOnly(['id','date','type','amount','category','concept','ref','partnerLoanId','version','operationId','interestDue','userId','cashAccountId'])
-        && npKey(e.id) && e.type=='EGRESO' && e.date==p.date && e.date>=l.date && e.date==npToday()
+        && npKey(e.id) && e.type=='EGRESO' && e.date==p.date && e.date>=l.date && e.date<=npToday()
         && npMoney(e.amount) && e.amount>0 && e.ref==p.loanId && e.partnerLoanId==p.loanId && e.version==1 && e.operationId==p.id && e.userId==p.actorId && e.cashAccountId=='leader'
         && j.id==e.id && j.date==e.date && j.amount==e.amount && p.deltaCents==-npCents(e.amount)
         && (p.type=='PARTNER_INTEREST_PAID'?e.category=='INTERES_SOCIO' && j.keys().hasOnly(['id','date','due','amount']) && e.interestDue==j.due && j.due<=p.date && nsDue(l,j.due) && p.nextTerm==null
@@ -1028,7 +1028,7 @@ service cloud.firestore {
         && (p.expense==null?op.certificateId=='' && nsAuthorized(o,p,'context') && nsAuthorized(o,p,'ledger') && nsAuthorized(o,p,'audit')
           :nsFinalMoney(o,p,npGet(o,'partnerCertificates',op.certificateId)))
         && npStamped(npAfter(o,'entries',p.loanId),p.master) && npStamped(npAfter(o,'audit',p.audit.id),p.audit)
-        && (p.expense==null||npStamped(npAfter(o,'expenses',p.expense.id),p.expense)) && (!p.financial||p.date==npToday());
+        && (p.expense==null||npStamped(npAfter(o,'expenses',p.expense.id),p.expense)) && (!p.financial||p.date<=npToday());
     }
     function nsCompanion(o,id,field,pathId) {
       let op=npAfter(o,'operations',id);
@@ -1043,7 +1043,7 @@ service cloud.firestore {
     }
     function nsRegistryUpdate(o,d,id) { let p=npGet(o,'partnerProposals',d.lastOperationId); let op=npAfter(o,'operations',d.lastOperationId);
       return id=='partner-keys' && nsManager(o) && p.actorId==request.auth.uid && p.expectedVersion==0 && op.actorId==p.actorId && op.protocol=='spark-partners-v1' && op.type=='PARTNER_LOAN_CREATED' && op.status=='APPLIED' && op.appliedAt==request.time && nsRegistryAfter(o,p); }
-    function nsCash(o,op,d) { let p=npGet(o,'partnerProposals',op.id); return op.type==p.type && op.actorId==p.actorId && p.financial && d.accountId=='leader' && p.date==npToday() && ndCounters(d,p.deltaCents,0,0); }
+    function nsCash(o,op,d) { let p=npGet(o,'partnerProposals',op.id); return op.type==p.type && op.actorId==p.actorId && p.financial && d.accountId=='leader' && p.date<=npToday() && ndCounters(d,p.deltaCents,0,0); }
     match /orgs/{o}/partnerProposals/{id} {
       allow get: if nsManager(o) && (!exists(/databases/$(database)/documents/orgs/$(o)/partnerProposals/$(id))||resource.data.actorId==request.auth.uid);
       allow create: if signedIn() && v2Org(o) && nsProposal(o,request.resource.data,id); allow update,delete: if false;

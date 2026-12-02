@@ -12,7 +12,7 @@ function controlId(projectId,orgId,paymentId){return 'payment-link--'+hash([proj
 function planHistoricalPaymentLink({projectId,orgId,payment:p,entry:e,credit:c,sourceUpdateTimes}={}){
  need(key(projectId)&&key(orgId)&&orgId.startsWith('v2-')&&p&&e&&c&&[p.id,e.id,c.id].every(key),'HISTORICAL_LINK_SCOPE_REQUIRED');
  need(p.creditId===c.id&&(!e.creditId||e.creditId===c.id)&&e.ref===p.id&&(!e.paymentId||e.paymentId===p.id)&&(!p.cashMovementId||p.cashMovementId===e.id)&&e.type==='INGRESO','HISTORICAL_LINK_REFERENCE_MISMATCH');
- need(p.operationId==='PAY|'+p.id&&!Object.hasOwn(e,'operationId')&&!p.nativePaymentOperationId&&!p.nativeCreditOperationId&&!e.nativePaymentOperationId&&!e.nativeCreditOperationId&&!String(p.protocol||'').startsWith('spark-')&&!String(e.protocol||'').startsWith('spark-'),'HISTORICAL_LINK_NOT_APPROVED_LEGACY_GAP');
+ need((p.operationId==='PAY|'+p.id||key(p.operationId))&&!Object.hasOwn(e,'operationId')&&!p.nativePaymentOperationId&&!p.nativeCreditOperationId&&!e.nativePaymentOperationId&&!e.nativeCreditOperationId&&!String(p.protocol||'').startsWith('spark-')&&!String(e.protocol||'').startsWith('spark-'),'HISTORICAL_LINK_NOT_APPROVED_LEGACY_GAP');
  const amountCents=cents(p.amount);need(amountCents>0&&cents(e.amount)===amountCents&&cents(p.capitalAmount)+cents(p.interestAmount)+cents(p.penaltyAmount)===amountCents,'HISTORICAL_LINK_AMOUNT_MISMATCH');
  need(typeof p.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(p.date)&&!Number.isNaN(Date.parse(p.date+'T12:00:00Z'))&&new Date(p.date+'T12:00:00Z').toISOString().slice(0,10)===p.date&&e.date===p.date,'HISTORICAL_LINK_DATE_MISMATCH');
  const pa=account(p),ea=account(e);need(!pa||pa===ea,'HISTORICAL_LINK_ACCOUNT_MISMATCH');
