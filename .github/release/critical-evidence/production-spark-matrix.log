@@ -1,0 +1,10 @@
+Individually verified PASS observations; previous approved suites were retained.
+Original local log SHA256: d1a663abf4536b0045e16718ec07cc468f25bb175b11dda11889ecb4ea336adf
+The commitment fixture is covered separately by the completed production-spark-permissions.log scenarios.
+PASS clients create/edit under live rules, identity lock and idempotent retries
+PASS credit creation and disbursement commit atomically with one immutable operation
+PASS future-date interest renewal writes chain, payment and cash without any callable
+PASS capital renewal debits only the net disbursement and cannot duplicate its successor
+PASS manual cash income/expense use live-rule transactions and exact retry receipts
+PASS partner contribution, financial interest expense and capital return remain distinct and deduplicated
+PASS routes, workers and commission operations reach only existing Firestore services

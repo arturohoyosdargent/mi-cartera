@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "baseApprovedSha": "cddc81ea27100cfa8db53b3870a73107558aa56f",
   "approvedPublicationControlSha": "315ea78e7f963cf6409d25570f3163b4f54b816a",
-  "build": "v2-pilot-20261202-cobranza-hotfix-1",
+  "build": "v2-pilot-20261202-spark-compatibility-1",
   "validationMode": "ISOLATED_AUTOMATED",
   "physicalAndroid": false,
   "previousApprovedWorkReused": true,
@@ -21,6 +21,11 @@
     ".github/release/critical-evidence/partner-interest-correction-green.log": "59a6d409e1a5ba11d4ab4593d600c44acb58b83215dfd7a4133670c128c12031",
     ".github/release/critical-evidence/partner-interest-date-green.log": "976e6bb65188e7c0bc610013692e6cd0da6d27fd76f9bef7c6dcdcb3535d09ab",
     ".github/release/critical-evidence/partner-two-device-browser.log": "c6b416fdb82cb068c1c3915db6a36a9c09215886da936fbdba6047327370b989",
+    ".github/release/critical-evidence/production-spark-atomic-receipt-green.log": "1570294424e8ca16ea8da18a5e8c5611677d990fd2e38c16317cedc301b0894b",
+    ".github/release/critical-evidence/production-spark-browser-engine.log": "faf608fdaea8ff7ab845c91f4d75832806fbbb578a68ee941d2ca0249fedb0d9",
+    ".github/release/critical-evidence/production-spark-contracts-green.log": "5f2e57fe8179ff74d96c25f94fbbbc6191f82ec5e4b89609ac24a86df1d2dd1b",
+    ".github/release/critical-evidence/production-spark-matrix.log": "ec1f5be9ed24cbbc86c058023bd450666d646239b45b7d411dc3f4ca05f3b2fd",
+    ".github/release/critical-evidence/production-spark-permissions.log": "b5de600683a8d3b134bfdff5e07cd8bd34535ba16d62ac6c81ac5990a7d9c4ee",
     ".github/scripts/deploy-hosting-wif.cjs": "fe1702d5c58caab1d2a0e6fe50fdcd818d4992b3bd53373d633203918fa1f34a",
     ".github/scripts/deploy-hosting-wif.spec.cjs": "e84431f47a7246b9467f88f6f6b2386f19bd91cb26e24fedb2c44a0616687cd6",
     ".github/scripts/spark-bulk-baseline-correction.spec.cjs": "d9507380b115606acc9c6b47da1f70d1709bf6115dd423ffb3bf3f9ecafaf479",
@@ -32,21 +37,25 @@
     ".github/scripts/spark-derived-baseline.cjs": "c3c92f395673ddaff6c2b8ebfb94b39b85f558373847ac1afd853208a5aefe70",
     ".github/scripts/spark-derived-controls.cjs": "72757ec8dd534cb12c2bd095648592323a0ce1d30ce1e284c066832a80062210",
     ".github/scripts/spark-historical-payment-link.cjs": "0b15ab19d04000cb87c4b1fdaad1d92b8036ac611131568068a77b0ef544048a",
-    ".github/scripts/verify-retained-financial-qa.cjs": "7c87a8bfb75fd01a550802e45879e5f0d2e835b4cf940de8f72d0126169fd5e8",
+    ".github/scripts/verify-retained-financial-qa.cjs": "e07d42491be712f61b1d279e696210e2dc4bb842140c9545f327551fc7c534b1",
     ".github/workflows/deploy-v2-firebase.yml": "57a82f271dc21d6791fb2830d39e7ee7b2b5f15e93020eb7c4b781dbf8f0826b",
     "v2/app/cash-menu-v2.js": "d5d4bee205906a86c320b93dbe84febf1ad76bd7160235a6d6c3bd9507dd370a",
-    "v2/app/cloud/runtime-cloud.js": "32156bccafb65591668268fc434429e955518e320fb3df768824f1f732133eca",
+    "v2/app/cloud/runtime-cloud.js": "a153eff37ab2056dbd92ed564be5bcee44267680e82e26770475213440ce8931",
     "v2/app/cloud/spark-native-partners.js": "2b7a4f3e9455ea08e84e9a1195a4f1479fd9e532665cd03430fed85c9a7714a6",
-    "v2/app/durable-actions-v2.js": "f795e6a30db859ccc5c3d72c4198414d42a2929d3a0d19f5f3cc22a57e2dd4cd",
-    "v2/app/index.html": "9a7c50153359964a371c09921bd77f0cfae3dc49863fe68875a01a318b331315",
-    "v2/app/release.json": "5d051396abc55ccda7a5c84165d21ae094a20ab288e804e6cc8a9721255c6063",
-    "v2/app/service-worker.js": "c7db62d2e7f69221252e2f12a308f1a7c3120fdf5cdb0341abd8e9c32bf12dc1",
-    "v2/app/version-guard.js": "a269456fd14042e6661a33ebeb10d5eb7db0b7d82b7f5cc84421a716fa0cb35e",
+    "v2/app/durable-actions-v2.js": "f97288a5ab2fa7641b787e2ae1fd445cf314e6640764dcdd4e353863e9d526cb",
+    "v2/app/firebase-bootstrap.js": "84e2c52d1e172d2a650bcc4bb255210d8133fef6a349e19e515ed9ae47c2a27c",
+    "v2/app/index.html": "0fe8ee06d2ec8e80e4c7de6a1eed0753acc1579ca15b0e061436492f1d83b862",
+    "v2/app/release.json": "227a6f7a66a39244ed71fa6006d253f1a9212ae185b3d4f582ea397fcbd1783c",
+    "v2/app/service-worker.js": "f25e072e50979cbdc89a8af33c3ad9151e032729dded0673da198d756cdf8909",
+    "v2/app/version-guard.js": "722fba4760bb5bea99aba5dde76bb959ecb5e492b09344705e95d801eef90719",
     "v2/cloud/firestore-spark-native.rules": "637dc20df3fb8361d04f8e1768e750cfdbaa32603bf4a1335210d4e6480a769b",
     "v2/cloud/spark-native-partners.js": "2b7a4f3e9455ea08e84e9a1195a4f1479fd9e532665cd03430fed85c9a7714a6",
+    "v2/tests/b2-compatible-runtime.spec.cjs": "8d79fe8d125017b501d01052cac67ccb8c543b2572d84134c062b830aa7828ab",
     "v2/tests/cobranza-b2-hotfix.spec.cjs": "3b565716eab57b4670774f35ae28468d6d289db60fbdd0bc177d99c0b3b078cf",
     "v2/tests/partner-interest-cash-correction.spec.cjs": "31e83288cb3cc080f0c5e5e605ba142386f74e9b44f0818c096de2f33cadd4da",
-    "v2/tests/partner-interest-cash-fixture.cjs": "340c6bcecae20b985e53048c89679c9961296909aa141eaa309762d41814db12"
+    "v2/tests/partner-interest-cash-fixture.cjs": "340c6bcecae20b985e53048c89679c9961296909aa141eaa309762d41814db12",
+    "v2/tests/production-spark-dependencies.spec.cjs": "1889387f8571ea0ecaa0c4a95dade83ecc02175d65dcd2785d9ff3f28cd0338d",
+    "v2/tests/production-spark-runtime-fixture.cjs": "b5e13513b55ac4f338e5091fe088d9670ead2cd0b67287aaf573e599efdbd727"
   },
   "logChecks": [
     {
@@ -139,6 +148,65 @@
         "PASS Android Chrome after reload confirms next S/25 and synchronizes exact balance/cash to PC without Functions or duplicates",
         "PASS actual production security rules deny overwriting an original payment and roll back the entire transaction without partial cash"
       ]
+    },
+    {
+      "family": "SPARK_PRODUCTION_COMPATIBILITY",
+      "path": ".github/release/critical-evidence/production-spark-contracts-green.log",
+      "sha256": "5f2e57fe8179ff74d96c25f94fbbbc6191f82ec5e4b89609ac24a86df1d2dd1b",
+      "mustContain": [
+        "✔ offline UI intent uses the scoped B2-compatible queue, reconnects once and emits accepted projection refresh (172.3839ms)",
+        "✔ lost acknowledgement and duplicate taps retain the original B2 operation and never create a second receipt (118.4386ms)",
+        "✔ generic B2 store accepts the exact atomic retry and rejects altered financial writes (102.1503ms)",
+        "✔ session changed during submission stops atomic writes and preserves original custody (271.235ms)",
+        "✔ old-session online listeners preserve pending B2 queue and never submit as the replacement account (29.0406ms)",
+        "✔ compatible Firebase bootstrap retains Auth and Firestore without any callable dependency (6.0006ms)",
+        "✔ production Spark configuration boots Auth and Firestore with no Functions SDK or callable dependency (37.8279ms)",
+        "✔ Spark manual cash lost reply retains one exact operation and blocks a second receipt until synchronization (1511.9831ms)",
+        "✔ Spark pending finance cannot be replayed after a changed session generation (8.2615ms)",
+        "✔ Spark partner contribution cannot be duplicated with another ID after a lost reply (45.5769ms)"
+      ]
+    },
+    {
+      "family": "SPARK_PRODUCTION_COMPATIBILITY",
+      "path": ".github/release/critical-evidence/production-spark-atomic-receipt-green.log",
+      "sha256": "1570294424e8ca16ea8da18a5e8c5611677d990fd2e38c16317cedc301b0894b",
+      "mustContain": [
+        "✔ compatible runtime accepts payment atomically without callable or native controls (26.8161ms)"
+      ]
+    },
+    {
+      "family": "SPARK_PRODUCTION_COMPATIBILITY",
+      "path": ".github/release/critical-evidence/production-spark-matrix.log",
+      "sha256": "ec1f5be9ed24cbbc86c058023bd450666d646239b45b7d411dc3f4ca05f3b2fd",
+      "mustContain": [
+        "PASS clients create/edit under live rules, identity lock and idempotent retries",
+        "PASS credit creation and disbursement commit atomically with one immutable operation",
+        "PASS future-date interest renewal writes chain, payment and cash without any callable",
+        "PASS capital renewal debits only the net disbursement and cannot duplicate its successor",
+        "PASS manual cash income/expense use live-rule transactions and exact retry receipts",
+        "PASS partner contribution, financial interest expense and capital return remain distinct and deduplicated",
+        "PASS routes, workers and commission operations reach only existing Firestore services"
+      ]
+    },
+    {
+      "family": "SPARK_PRODUCTION_COMPATIBILITY",
+      "path": ".github/release/critical-evidence/production-spark-permissions.log",
+      "sha256": "b5de600683a8d3b134bfdff5e07cd8bd34535ba16d62ac6c81ac5990a7d9c4ee",
+      "mustContain": [
+        "PASS payment commitment and administrative review preserve debt/due dates and use no callable dependency",
+        "PASS original payment modification/deletion are denied with no partial cash or history changes",
+        "PASS self-granted permissions, inactive memberships and anonymous portfolio access remain denied",
+        "PASS authorized supervisor writes and read-only financial write denial match production rules"
+      ]
+    },
+    {
+      "family": "SPARK_PRODUCTION_COMPATIBILITY",
+      "path": ".github/release/critical-evidence/production-spark-browser-engine.log",
+      "sha256": "faf608fdaea8ff7ab845c91f4d75832806fbbb578a68ee941d2ca0249fedb0d9",
+      "mustContain": [
+        "PASS PC future-date interest renewal commits accepted proposal without Functions and synchronizes chain/payment/cash to Android",
+        "PASS Android reload and manual cash synchronize S/100 back to PC while excluding future renewal income"
+      ]
     }
   ],
   "incidentBaseSha": "d8fba01f892bef131a6cd3ea12863666982484b5",
@@ -148,5 +216,16 @@
     "physicalAndroid": false,
     "androidChromeEmulated": true,
     "productionFinancialWrites": 0
+  },
+  "preventiveBaseSha": "0664c884a1103b88dd4b72a7bbe6c6746f999b99",
+  "sparkProductionCompatibility": {
+    "contractCases": 11,
+    "financialTransportGroups": 7,
+    "permissionGroups": 4,
+    "browserSyncGroups": 2,
+    "productionCallableDependencies": 0,
+    "securityRulesChanged": false,
+    "originalProductionFinancialWrites": 0,
+    "physicalAndroid": false
   }
 }

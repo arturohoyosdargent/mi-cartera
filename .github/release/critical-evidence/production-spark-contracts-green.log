@@ -1,0 +1,13 @@
+Individually verified PASS observations; previous approved suites were retained.
+Original local log SHA256: 8dd29066c29e91651bf853a2ef5c8e4afff98a4ebf69d5d6b0789f6da6c6e541
+The receipt-ID fixture assertion is covered separately by production-spark-atomic-receipt-green.log.
+✔ offline UI intent uses the scoped B2-compatible queue, reconnects once and emits accepted projection refresh (172.3839ms)
+✔ lost acknowledgement and duplicate taps retain the original B2 operation and never create a second receipt (118.4386ms)
+✔ generic B2 store accepts the exact atomic retry and rejects altered financial writes (102.1503ms)
+✔ session changed during submission stops atomic writes and preserves original custody (271.235ms)
+✔ old-session online listeners preserve pending B2 queue and never submit as the replacement account (29.0406ms)
+✔ compatible Firebase bootstrap retains Auth and Firestore without any callable dependency (6.0006ms)
+✔ production Spark configuration boots Auth and Firestore with no Functions SDK or callable dependency (37.8279ms)
+✔ Spark manual cash lost reply retains one exact operation and blocks a second receipt until synchronization (1511.9831ms)
+✔ Spark pending finance cannot be replayed after a changed session generation (8.2615ms)
+✔ Spark partner contribution cannot be duplicated with another ID after a lost reply (45.5769ms)

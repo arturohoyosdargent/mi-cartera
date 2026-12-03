@@ -459,6 +459,11 @@ function renewalCredit(d,prior,next){
  return matches[0];
 }
 function mergeRenewalResult(expected,prior,result,payment,cash,audit,acknowledgement,operationId){
+ if(root.MI_CARTERA_V2_PILOT_CONFIG?.backendMode==='b2-compatible'){
+  const create=(collection,data)=>({kind:'create',path:collection+'/'+data.id,data,expectedVersion:0}),writes=[{kind:'set',path:'credits/'+result.oldCredit.id,data:result.oldCredit,expectedVersion:Number(prior.version||1)},create('credits',result.newCredit)];
+  if(payment)writes.push(create('payments',payment));for(const m of cash)writes.push(create(m.type==='INGRESO'?'entries':'expenses',m));writes.push(create('audit',audit));const ack=acknowledgement,record=ack?.operation,store=root.MiCarteraV2Store;
+  if(!store?.fingerprint||ack?.protocol!=='b2-atomic-financial-v1'||!['APPLIED','ALREADY_APPLIED'].includes(ack.status)||record?.id!==operationId||record.type!==(payment?'INTEREST_RENEWAL':'REFINANCE')||record.status!=='APPLIED'||record.writeCount!==writes.length||!record.appliedAt||record.fingerprint!==store.fingerprint({id:operationId,type:record.type,writes}))throw Error('La confirmación de Firestore no coincide con la renovación. Sincroniza antes de continuar.');
+ }
  for(const acknowledgedId of [acknowledgement?.operationId,acknowledgement?.operation?.id])if(acknowledgedId&&String(acknowledgedId)!==operationId)throw Error('La confirmación recibida corresponde a otra operación. Sincroniza la cartera antes de continuar.');
 
  if(root.MI_CARTERA_V2_PILOT_CONFIG?.backendMode==='spark-native'){
@@ -472,7 +477,7 @@ function mergeRenewalResult(expected,prior,result,payment,cash,audit,acknowledge
   const movement=payment?accepted.entry:accepted.expense;if(cash.length){if(!movement)fail();for(const key of ['id','ref','date','type','amount','concept','routeId','version'])if(!same(movement[key],cash[0][key]))fail();if(movement.actorId!==op.actorId||movement.userId!==op.actorId||movement.operationId!==operationId||movement.cashAccountId!=='leader')fail();}else if(movement)fail();
   result={oldCredit:JSON.parse(JSON.stringify(o)),newCredit:JSON.parse(JSON.stringify(n))};payment=accepted.payment||null;cash=movement?[movement]:[];audit=accepted.audit;
  }
- if(payment&&(acknowledgement?.operation?.source==='V2_INTEREST_RENEWAL_ENDPOINT'||root.MI_CARTERA_V2_PILOT_CONFIG?.backendMode==='b2-compatible')){
+ if(payment&&acknowledgement?.operation?.source==='V2_INTEREST_RENEWAL_ENDPOINT'){
   const ack=acknowledgement,accepted=ack?.result,op=ack?.operation,o=accepted?.oldCredit,n=accepted?.newCredit,p=accepted?.payment,m=accepted?.entry,a=accepted?.audit;
   const same=(x,y)=>collectionEntityKey(x)===collectionEntityKey(y),fail=()=>{throw Error('La confirmación del servidor contiene una renovación distinta. Sincroniza la cartera antes de continuar.');};
   if(!accepted||!['APPLIED','ALREADY_APPLIED'].includes(ack.status)||op?.id!==operationId||op.type!=='INTEREST_RENEWAL'||op.source!=='V2_INTEREST_RENEWAL_ENDPOINT'||op.status!=='APPLIED'||op.actorId!==payment.userId||op.writeCount!==5||!same(op.result,accepted))fail();
