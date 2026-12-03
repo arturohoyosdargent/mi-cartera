@@ -187,6 +187,16 @@ function mergeCollectionResult(expected,prior,next,payment,movement,audit,moraPa
 }
 
 function acceptedCollection(ack,prior,next,payment,movement,audit,operationId,moraPayment,moraEntry){
+ if(root.MI_CARTERA_V2_PILOT_CONFIG?.backendMode==='b2-compatible'){
+  // A Firestore transaction receipt confirms the exact proposal, including all
+  // cash and audit writes. It is not the callable backend's canonical result.
+  const create=(collection,data)=>({kind:'create',path:collection+'/'+data.id,data,expectedVersion:0});
+  const writes=[{kind:'set',path:'credits/'+next.id,data:next,expectedVersion:Number(prior.version||1)},create('payments',payment),create('entries',movement)];
+  if(moraPayment)writes.push(create('payments',moraPayment),create('entries',moraEntry));
+  writes.push(create('audit',audit));const record=ack?.operation,store=root.MiCarteraV2Store;
+  if(!store?.fingerprint||ack?.protocol!=='b2-atomic-payment-v1'||!['APPLIED','ALREADY_APPLIED'].includes(ack.status)||record?.id!==operationId||record.type!=='PAYMENT'||record.status!=='APPLIED'||record.writeCount!==writes.length||!record.appliedAt||record.fingerprint!==store.fingerprint({id:operationId,type:'PAYMENT',writes}))throw Error('La confirmación de Firestore no coincide con el cobro. Sincroniza antes de continuar.');
+  return {credit:next,payment,entry:movement,audit,moraPayment,moraEntry};
+ }
  if(!ack?.result){if(['b2-compatible','spark-native'].includes(root.MI_CARTERA_V2_PILOT_CONFIG?.backendMode))throw Error('La confirmación del servidor no contiene el cobro canónico. Sincroniza la cartera antes de continuar.');return {credit:next,payment,entry:movement,audit,moraPayment,moraEntry};}
  const result=ack.result,c=result.credit,p=result.payment,m=result.entry,a=result.audit;
  if(!c||c.id!==prior.id||c.version!==Number(prior.version||1)+1||!p||p.id!==payment.id||p.creditId!==prior.id||p.userId!==payment.userId||p.amount!==payment.amount||p.operationId!==operationId||p.routeId!==c.routeId||p.workerId!==String(c.workerId||'').trim()||p.workerAttribution?.source!=='CREDIT_ASSIGNMENT_AT_PAYMENT'||!m||m.ref!==p.id||m.amount!==p.amount||m.date!==p.date||!a||a.entityId!==p.id||a.actorId!==p.userId||a.operationId!==operationId)throw Error('La confirmación del servidor contiene un cobro distinto. Sincroniza la cartera antes de continuar.');
@@ -303,6 +313,7 @@ async function collect(creditId){
   const priorKey=collectionEntityKey(c),recovered=root.MiCarteraV2CloudRuntime?.pendingPayment?.(c.id,Number(c.version||1));
   let attempt=collectionAttempts.get(String(creditId));
   if(attempt&&(attempt.scope!==expectedCollectionScope||attempt.priorKey!==priorKey)){collectionAttempts.delete(String(creditId));attempt=null;}
+  if(attempt&&recovered?.operation)attempt.operation=recovered.operation;
   if(attempt?.blocked)throw Error('El cobro anterior requiere revisión. Sincroniza la cartera antes de continuar.');
   const input=await collectionInput(c,client,expectedCollectionScope,allowsManualMora(d),recovered||attempt);if(input===null)return;
   const {amount,mora}=input,date=recovered?.date||attempt?.date||today();

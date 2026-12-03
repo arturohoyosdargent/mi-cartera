@@ -1,0 +1,6 @@
+Critical Cobranza hotfix validation; existing approved suites were retained.
+Original local log SHA256: bb581369046f4ff97151a7a7462c2a362be33cf88027e67f22942f37e44f683d
+✔ B2 confirmation stores S/25 once, reduces S/525 to S/500 and credits cash without Functions (239.0424ms)
+✔ B2 lost acknowledgment recovers the same payment, operation and cash receipt after reopen (168.8292ms)
+✔ B2 stale second device cannot create an extra payment or cash receipt (186.6928ms)
+✔ B2 agreed mora remains separate and atomic with the principal payment (102.2931ms)

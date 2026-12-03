@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "baseApprovedSha": "cddc81ea27100cfa8db53b3870a73107558aa56f",
   "approvedPublicationControlSha": "315ea78e7f963cf6409d25570f3163b4f54b816a",
-  "build": "v2-pilot-20261202-socios-caja-1",
+  "build": "v2-pilot-20261202-cobranza-hotfix-1",
   "validationMode": "ISOLATED_AUTOMATED",
   "physicalAndroid": false,
   "previousApprovedWorkReused": true,
@@ -15,6 +15,8 @@
     ".github/release/critical-evidence/bulk-baseline-correction.log": "b67752ef962bdb177781694984cc40cdf9bf782e186d1aca780e484bb9f52c24",
     ".github/release/critical-evidence/bulk-ordering-green.log": "510aa24f5aa9fc09b741347df76ca5d929a08e8e1df602328f99c35d6edd8fb0",
     ".github/release/critical-evidence/bulk-pinned-final-green.log": "70013468a9ae403f98b66b8e79bef6a0bb06e0e119637cb3a980128a96f65df7",
+    ".github/release/critical-evidence/cobranza-b2-browser-engine.log": "b37ab9588a0af634be9bf6ba0b0cb55d8224fb1a6927ec6a19561f869a65116f",
+    ".github/release/critical-evidence/cobranza-b2-green.log": "aab67f1926c8770cc79155dfed7c4363f1f27c38f29b1d9d6543a09e66ca7846",
     ".github/release/critical-evidence/partner-backdate-engine.log": "c84c4504bc137ac4131bd22a779b360227533ba76b4949b8d4974efb768047c0",
     ".github/release/critical-evidence/partner-interest-correction-green.log": "59a6d409e1a5ba11d4ab4593d600c44acb58b83215dfd7a4133670c128c12031",
     ".github/release/critical-evidence/partner-interest-date-green.log": "976e6bb65188e7c0bc610013692e6cd0da6d27fd76f9bef7c6dcdcb3535d09ab",
@@ -30,16 +32,19 @@
     ".github/scripts/spark-derived-baseline.cjs": "c3c92f395673ddaff6c2b8ebfb94b39b85f558373847ac1afd853208a5aefe70",
     ".github/scripts/spark-derived-controls.cjs": "72757ec8dd534cb12c2bd095648592323a0ce1d30ce1e284c066832a80062210",
     ".github/scripts/spark-historical-payment-link.cjs": "0b15ab19d04000cb87c4b1fdaad1d92b8036ac611131568068a77b0ef544048a",
-    ".github/scripts/verify-retained-financial-qa.cjs": "c154288d007a304cf1c38ec3b0f39ac5c3cc371af26218e9ff5795559e08f157",
+    ".github/scripts/verify-retained-financial-qa.cjs": "7c87a8bfb75fd01a550802e45879e5f0d2e835b4cf940de8f72d0126169fd5e8",
     ".github/workflows/deploy-v2-firebase.yml": "57a82f271dc21d6791fb2830d39e7ee7b2b5f15e93020eb7c4b781dbf8f0826b",
     "v2/app/cash-menu-v2.js": "d5d4bee205906a86c320b93dbe84febf1ad76bd7160235a6d6c3bd9507dd370a",
+    "v2/app/cloud/runtime-cloud.js": "32156bccafb65591668268fc434429e955518e320fb3df768824f1f732133eca",
     "v2/app/cloud/spark-native-partners.js": "2b7a4f3e9455ea08e84e9a1195a4f1479fd9e532665cd03430fed85c9a7714a6",
-    "v2/app/index.html": "c0c5aa25caa996bd80a9635ede24fa35b06eadc7915b0f910663600abe6f6834",
-    "v2/app/release.json": "ddb216ca60d7b8a42712a5150788af263986572c5f373e066764f4600518be40",
-    "v2/app/service-worker.js": "fc336979b5616944a2d89374c2031ae652f98599b1215980a4dbe6b133c6a961",
-    "v2/app/version-guard.js": "71a7441e1f069894de8d568e13a91c765478ab8489b8c176c2afb4a5667d08a8",
+    "v2/app/durable-actions-v2.js": "f795e6a30db859ccc5c3d72c4198414d42a2929d3a0d19f5f3cc22a57e2dd4cd",
+    "v2/app/index.html": "9a7c50153359964a371c09921bd77f0cfae3dc49863fe68875a01a318b331315",
+    "v2/app/release.json": "5d051396abc55ccda7a5c84165d21ae094a20ab288e804e6cc8a9721255c6063",
+    "v2/app/service-worker.js": "c7db62d2e7f69221252e2f12a308f1a7c3120fdf5cdb0341abd8e9c32bf12dc1",
+    "v2/app/version-guard.js": "a269456fd14042e6661a33ebeb10d5eb7db0b7d82b7f5cc84421a716fa0cb35e",
     "v2/cloud/firestore-spark-native.rules": "637dc20df3fb8361d04f8e1768e750cfdbaa32603bf4a1335210d4e6480a769b",
     "v2/cloud/spark-native-partners.js": "2b7a4f3e9455ea08e84e9a1195a4f1479fd9e532665cd03430fed85c9a7714a6",
+    "v2/tests/cobranza-b2-hotfix.spec.cjs": "3b565716eab57b4670774f35ae28468d6d289db60fbdd0bc177d99c0b3b078cf",
     "v2/tests/partner-interest-cash-correction.spec.cjs": "31e83288cb3cc080f0c5e5e605ba142386f74e9b44f0818c096de2f33cadd4da",
     "v2/tests/partner-interest-cash-fixture.cjs": "340c6bcecae20b985e53048c89679c9961296909aa141eaa309762d41814db12"
   },
@@ -113,6 +118,35 @@
         "PASS PC payment creates one financial expense and synchronizes exact cash/history to Android Chrome",
         "PASS Android payment after reload synchronizes cash, financial expense and partner history back to PC without duplicate or capital return"
       ]
+    },
+    {
+      "family": "COBRANZA_B2_RECOVERY",
+      "path": ".github/release/critical-evidence/cobranza-b2-green.log",
+      "sha256": "aab67f1926c8770cc79155dfed7c4363f1f27c38f29b1d9d6543a09e66ca7846",
+      "mustContain": [
+        "✔ B2 confirmation stores S/25 once, reduces S/525 to S/500 and credits cash without Functions (239.0424ms)",
+        "✔ B2 lost acknowledgment recovers the same payment, operation and cash receipt after reopen (168.8292ms)",
+        "✔ B2 stale second device cannot create an extra payment or cash receipt (186.6928ms)",
+        "✔ B2 agreed mora remains separate and atomic with the principal payment (102.2931ms)"
+      ]
+    },
+    {
+      "family": "COBRANZA_B2_RECOVERY",
+      "path": ".github/release/critical-evidence/cobranza-b2-browser-engine.log",
+      "sha256": "b37ab9588a0af634be9bf6ba0b0cb55d8224fb1a6927ec6a19561f869a65116f",
+      "mustContain": [
+        "PASS PC confirms S/25 for installment 4: S/525 -> S/500; one payment and one cash entry synchronize to Android",
+        "PASS Android Chrome after reload confirms next S/25 and synchronizes exact balance/cash to PC without Functions or duplicates",
+        "PASS actual production security rules deny overwriting an original payment and roll back the entire transaction without partial cash"
+      ]
     }
-  ]
+  ],
+  "incidentBaseSha": "d8fba01f892bef131a6cd3ea12863666982484b5",
+  "criticalCobranzaValidation": {
+    "passed": 7,
+    "actualProductionRulesEmulated": true,
+    "physicalAndroid": false,
+    "androidChromeEmulated": true,
+    "productionFinancialWrites": 0
+  }
 }

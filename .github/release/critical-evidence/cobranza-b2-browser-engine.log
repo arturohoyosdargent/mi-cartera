@@ -1,0 +1,5 @@
+Critical Cobranza hotfix validation; existing approved suites were retained.
+Original local log SHA256: b529cd45aa0222a6d87e14aca2ba9707b9dc5aa6edc6038956d929b61554ee30
+PASS PC confirms S/25 for installment 4: S/525 -> S/500; one payment and one cash entry synchronize to Android
+PASS Android Chrome after reload confirms next S/25 and synchronizes exact balance/cash to PC without Functions or duplicates
+PASS actual production security rules deny overwriting an original payment and roll back the entire transaction without partial cash
