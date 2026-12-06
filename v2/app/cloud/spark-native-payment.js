@@ -58,7 +58,7 @@ function certificates(p,before){
  return result;
 }
 function authorizations(p){return ['ledger','audit',...(p.moraPayment?['mora']:[])].map(kind=>({id:p.id+'--'+kind,protocol:PROTOCOL,operationId:p.id,actorId:p.actorId,creditId:p.creditId,expectedVersion:p.expectedVersion,kind}))}
-function createSparkPaymentStore({adapter,actorId,validateSession=()=>{},stamp,cash}={}){
+function createSparkPaymentStore({adapter,actorId,validateSession=()=>{},stamp,cash,cashRequired=true}={}){
  requireValue(adapter&&typeof adapter.runAtomic==='function'&&typeof stamp==='function'&&key(actorId),'SPARK_PAYMENT_ADAPTER_REQUIRED');
  const guard=op=>validateSession(op);
  const companions=p=>[['payments',p.payment],['entries',p.entry],['audit',p.audit],...(p.moraPayment?[['payments',p.moraPayment],['entries',p.moraEntry]]:[])];
@@ -85,9 +85,9 @@ function createSparkPaymentStore({adapter,actorId,validateSession=()=>{},stamp,c
   const result=await adapter.runAtomic(async tx=>{guard(operation);const record=await tx.get(operationPath),saved=await tx.get(proposalPath);requireValue(saved&&canonical(clean(saved))===canonical(p),'SPARK_OPERATION_COLLISION');if(record)return acceptedFromDb(tx,record,p);
    const credit=await tx.get('credits/'+p.creditId),payment=await tx.get('payments/'+p.paymentId),entry=await tx.get('entries/'+p.entryId),audit=await tx.get('audit/'+p.auditId),certificate=await tx.get('paymentCertificates/'+initial.parts.at(-1).id);
    requireValue(credit?.version===p.expectedVersion,'SPARK_CREDIT_VERSION_OR_STATE_CHANGED');certificates(p,credit);requireValue(!payment&&!entry&&!audit,'SPARK_FINANCIAL_DOCUMENT_EXISTS');if(p.moraPayment)for(const [collection,data]of [['payments',p.moraPayment],['entries',p.moraEntry]])requireValue(!await tx.get(collection+'/'+data.id),'SPARK_FINANCIAL_DOCUMENT_EXISTS');requireValue(certificate&&canonical(clean(certificate))===canonical(initial.parts.at(-1)),'SPARK_CERTIFICATE_MISSING');
-   requireValue(cash&&typeof cash.prepare==='function','SPARK_CASH_BASELINE_REQUIRED');const cashWrite=await cash.prepare(tx,{operationId:p.id,actorId,accountId:p.entry.cashAccountId,deltaCents:p.amountCents+(p.moraAmountCents||0),date:p.payment.date});guard(operation);
+   let cashWrite;if(cashRequired){requireValue(cash&&typeof cash.prepare==='function','SPARK_CASH_BASELINE_REQUIRED');cashWrite=await cash.prepare(tx,{operationId:p.id,actorId,accountId:p.entry.cashAccountId,deltaCents:p.amountCents+(p.moraAmountCents||0),date:p.payment.date});}guard(operation);
    for(const [collection,data] of [['credits',p.credit],...companions(p)])await tx.set(collection+'/'+data.id,{...data,acceptedAt:stamp()});
-   if(typeof cash.commit==='function')await cash.commit(tx,cashWrite);else await tx.set(cashWrite.path,cashWrite.data);
+   if(cashRequired){if(typeof cash.commit==='function')await cash.commit(tx,cashWrite);else await tx.set(cashWrite.path,cashWrite.data);}
    const value={id:p.id,type:'PAYMENT',protocol:PROTOCOL,actorId,status:'APPLIED',proposalId:p.id,certificateId:certificate.id,writeCount:p.moraPayment?6:4,appliedAt:stamp()};await tx.set(operationPath,value);guard(operation);return accepted(value,p,'APPLIED');
   });guard(operation);return result;
  }catch(error){throw failure(error)}}

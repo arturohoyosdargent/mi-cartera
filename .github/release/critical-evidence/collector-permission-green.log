@@ -1,0 +1,8 @@
+Individually verified collection permission regression observations.
+Original local log SHA256: ebc7745eb2afcc13f83b292ad9c6cc23a594594ab7dd992f343183accbdca866
+PASS collector normal payment commits exact credit/cash and idempotent replay under deployed-rule contract
+PASS collector partial payment commits exact credit/cash and idempotent replay under deployed-rule contract
+PASS collector multiple payment commits exact credit/cash and idempotent replay under deployed-rule contract
+PASS collector settlement payment commits exact credit/cash and idempotent replay under deployed-rule contract
+PASS collector standalone credit/payment writes remain forbidden with zero partial records
+PASS collector cannot charge an unassigned route

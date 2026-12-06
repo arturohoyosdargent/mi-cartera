@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "baseApprovedSha": "cddc81ea27100cfa8db53b3870a73107558aa56f",
   "approvedPublicationControlSha": "315ea78e7f963cf6409d25570f3163b4f54b816a",
-  "build": "v2-pilot-20261202-spark-compatibility-1",
+  "build": "v2-pilot-20261206-collection-permission-1",
   "validationMode": "ISOLATED_AUTOMATED",
   "physicalAndroid": false,
   "previousApprovedWorkReused": true,
@@ -17,6 +17,13 @@
     ".github/release/critical-evidence/bulk-pinned-final-green.log": "70013468a9ae403f98b66b8e79bef6a0bb06e0e119637cb3a980128a96f65df7",
     ".github/release/critical-evidence/cobranza-b2-browser-engine.log": "b37ab9588a0af634be9bf6ba0b0cb55d8224fb1a6927ec6a19561f869a65116f",
     ".github/release/critical-evidence/cobranza-b2-green.log": "aab67f1926c8770cc79155dfed7c4363f1f27c38f29b1d9d6543a09e66ca7846",
+    ".github/release/critical-evidence/collection-permission-browser-green.log": "d7211a69fa96946da3ce9fcf0e9571fb53266487cf17d895ec0f28dc7a8c6681",
+    ".github/release/critical-evidence/collection-permission-receipt-green.log": "a3ff578ff33c531dd73af083172a34a44f9b6384c9e6c053b01d21f0e592f151",
+    ".github/release/critical-evidence/collection-permission-regression.log": "bd578c04fc7551c0a5aad13addab159b92688907a9c69834434646aba8176c96",
+    ".github/release/critical-evidence/collection-permission-roles.log": "050d73cf4992bd64f8ced1e6b32fb0f1ce1c39b75499a478f12dc90f4063d7ef",
+    ".github/release/critical-evidence/collection-permission-snapshot-green.log": "fa1f6ebf09f6955ae78106b984413afb9ea3cd7ba92a857e46a9e1e8fa82c125",
+    ".github/release/critical-evidence/collector-permission-green.log": "28e158219a17fe01269b1875e53c69a7f567ac55c1dde1787af54afbf3b482f1",
+    ".github/release/critical-evidence/collector-security-green.log": "371525d6086be91b02f27b3c0dc632d2e463304418b409c8af4d775a77b7453f",
     ".github/release/critical-evidence/partner-backdate-engine.log": "c84c4504bc137ac4131bd22a779b360227533ba76b4949b8d4974efb768047c0",
     ".github/release/critical-evidence/partner-interest-correction-green.log": "59a6d409e1a5ba11d4ab4593d600c44acb58b83215dfd7a4133670c128c12031",
     ".github/release/critical-evidence/partner-interest-date-green.log": "976e6bb65188e7c0bc610013692e6cd0da6d27fd76f9bef7c6dcdcb3535d09ab",
@@ -37,25 +44,32 @@
     ".github/scripts/spark-derived-baseline.cjs": "c3c92f395673ddaff6c2b8ebfb94b39b85f558373847ac1afd853208a5aefe70",
     ".github/scripts/spark-derived-controls.cjs": "72757ec8dd534cb12c2bd095648592323a0ce1d30ce1e284c066832a80062210",
     ".github/scripts/spark-historical-payment-link.cjs": "0b15ab19d04000cb87c4b1fdaad1d92b8036ac611131568068a77b0ef544048a",
-    ".github/scripts/verify-retained-financial-qa.cjs": "e07d42491be712f61b1d279e696210e2dc4bb842140c9545f327551fc7c534b1",
+    ".github/scripts/verify-retained-financial-qa.cjs": "bed4d2ddb1e10894f1841508be3f7dbb3f00dd18e0bd1b8eeec809491c268a2a",
     ".github/workflows/deploy-v2-firebase.yml": "57a82f271dc21d6791fb2830d39e7ee7b2b5f15e93020eb7c4b781dbf8f0826b",
     "v2/app/cash-menu-v2.js": "d5d4bee205906a86c320b93dbe84febf1ad76bd7160235a6d6c3bd9507dd370a",
-    "v2/app/cloud/runtime-cloud.js": "a153eff37ab2056dbd92ed564be5bcee44267680e82e26770475213440ce8931",
+    "v2/app/cloud/runtime-cloud.js": "17ece9fdf00b5427fd582d0d6dc7c097ac15cd417824193627b32528e7afc816",
     "v2/app/cloud/spark-native-partners.js": "2b7a4f3e9455ea08e84e9a1195a4f1479fd9e532665cd03430fed85c9a7714a6",
-    "v2/app/durable-actions-v2.js": "f97288a5ab2fa7641b787e2ae1fd445cf314e6640764dcdd4e353863e9d526cb",
+    "v2/app/cloud/spark-native-payment.js": "08686121d8fedb26399b0441ed0e181d41ae1c8b189d7b248943d1ae026ec3f1",
+    "v2/app/durable-actions-v2.js": "64ad020c3025598eb3aa90a88ea13e803f9ed0921a904ebfc0434b6c7adb4c7c",
     "v2/app/firebase-bootstrap.js": "84e2c52d1e172d2a650bcc4bb255210d8133fef6a349e19e515ed9ae47c2a27c",
-    "v2/app/index.html": "0fe8ee06d2ec8e80e4c7de6a1eed0753acc1579ca15b0e061436492f1d83b862",
-    "v2/app/release.json": "227a6f7a66a39244ed71fa6006d253f1a9212ae185b3d4f582ea397fcbd1783c",
-    "v2/app/service-worker.js": "f25e072e50979cbdc89a8af33c3ad9151e032729dded0673da198d756cdf8909",
-    "v2/app/version-guard.js": "722fba4760bb5bea99aba5dde76bb959ecb5e492b09344705e95d801eef90719",
+    "v2/app/index.html": "59d43b03459fff5529f860be2bb91d267f69be7bd2330e2e41809067905403dd",
+    "v2/app/release.json": "0ea966a3c78914b9f86508753c5b3ac8adc52c6d762fe253c97ee0f2cc8de86b",
+    "v2/app/service-worker.js": "4225d126a1c24aab04453bbdba17c934d803d96ee853f61443a28bf9187c3884",
+    "v2/app/share-preview-v2.js": "72fbbd167fd292e269620f5cbd9b3da968331ca9de6164fa9cea5b0d3881fe8a",
+    "v2/app/version-guard.js": "216e14906af56afa4da93214336822081dc1dcbfd473042fccda946d2a806d03",
+    "v2/cloud/firestore-collection-rollback.rules": "833c9c939eb81c70f3d5f0913b9c29108e61ceb563e74388e2b19a6107ecb8a6",
+    "v2/cloud/firestore-collection.rules": "fe7e2b1ba05a98fe2e23bf0582ff1544795bf5cf198b189019720b4db61e6ea6",
     "v2/cloud/firestore-spark-native.rules": "637dc20df3fb8361d04f8e1768e750cfdbaa32603bf4a1335210d4e6480a769b",
     "v2/cloud/spark-native-partners.js": "2b7a4f3e9455ea08e84e9a1195a4f1479fd9e532665cd03430fed85c9a7714a6",
     "v2/tests/b2-compatible-runtime.spec.cjs": "8d79fe8d125017b501d01052cac67ccb8c543b2572d84134c062b830aa7828ab",
     "v2/tests/cobranza-b2-hotfix.spec.cjs": "3b565716eab57b4670774f35ae28468d6d289db60fbdd0bc177d99c0b3b078cf",
+    "v2/tests/collection-permission-receipt.spec.cjs": "e987390c36d0f29d4b8925bf614aefca5269951df5d27e60cec15812c977e028",
+    "v2/tests/collection-permission-roles.spec.cjs": "348c211586d0e3a7f0c52c387e27280fb9c9b9e4870516dd549ca7019a58fb70",
+    "v2/tests/collection-permission-ui-fixture.cjs": "425260b9433720f0b7fdbee5c58e84f8f4a8a12825fd9c89ca73780af4617129",
     "v2/tests/partner-interest-cash-correction.spec.cjs": "31e83288cb3cc080f0c5e5e605ba142386f74e9b44f0818c096de2f33cadd4da",
     "v2/tests/partner-interest-cash-fixture.cjs": "340c6bcecae20b985e53048c89679c9961296909aa141eaa309762d41814db12",
     "v2/tests/production-spark-dependencies.spec.cjs": "1889387f8571ea0ecaa0c4a95dade83ecc02175d65dcd2785d9ff3f28cd0338d",
-    "v2/tests/production-spark-runtime-fixture.cjs": "b5e13513b55ac4f338e5091fe088d9670ead2cd0b67287aaf573e599efdbd727"
+    "v2/tests/production-spark-runtime-fixture.cjs": "b54b43f063ed73b4c0dbecf6d56fa277a4bcb47c8983ae71deeb8b4d49bd0388"
   },
   "logChecks": [
     {
@@ -207,6 +221,88 @@
         "PASS PC future-date interest renewal commits accepted proposal without Functions and synchronizes chain/payment/cash to Android",
         "PASS Android reload and manual cash synchronize S/100 back to PC while excluding future renewal income"
       ]
+    },
+    {
+      "family": "COLLECTION_PERMISSION_RECOVERY",
+      "path": ".github/release/critical-evidence/collection-permission-roles.log",
+      "sha256": "050d73cf4992bd64f8ced1e6b32fb0f1ce1c39b75499a478f12dc90f4063d7ef",
+      "mustContain": [
+        "✔ admin accepts a confirmed collection of 25 without duplicating credit or cash (595.7754ms)",
+        "✔ admin accepts a confirmed collection of 10 without duplicating credit or cash (214.9919ms)",
+        "✔ admin accepts a confirmed collection of 50 without duplicating credit or cash (276.837ms)",
+        "✔ admin accepts a confirmed collection of 525 without duplicating credit or cash (252.7005ms)",
+        "✔ supervisor accepts a confirmed collection of 25 without duplicating credit or cash (221.4111ms)",
+        "✔ supervisor accepts a confirmed collection of 10 without duplicating credit or cash (212.3964ms)",
+        "✔ supervisor accepts a confirmed collection of 50 without duplicating credit or cash (290.8322ms)",
+        "✔ supervisor accepts a confirmed collection of 525 without duplicating credit or cash (191.126ms)",
+        "✔ cobrador accepts a confirmed collection of 25 without duplicating credit or cash (384.9998ms)",
+        "✔ cobrador accepts a confirmed collection of 10 without duplicating credit or cash (191.9311ms)",
+        "✔ cobrador accepts a confirmed collection of 50 without duplicating credit or cash (283.1152ms)",
+        "✔ cobrador accepts a confirmed collection of 525 without duplicating credit or cash (310.6547ms)",
+        "✔ admin preserves separate manual mora in the same atomic collection (248.256ms)",
+        "✔ supervisor preserves separate manual mora in the same atomic collection (173.1865ms)"
+      ]
+    },
+    {
+      "family": "COLLECTION_PERMISSION_RECOVERY",
+      "path": ".github/release/critical-evidence/collection-permission-snapshot-green.log",
+      "sha256": "fa1f6ebf09f6955ae78106b984413afb9ea3cd7ba92a857e46a9e1e8fa82c125",
+      "mustContain": [
+        "✔ collector acknowledgment can merge a simultaneous server snapshot without rejecting its acceptance timestamp (955.3885ms)"
+      ]
+    },
+    {
+      "family": "COLLECTION_PERMISSION_RECOVERY",
+      "path": ".github/release/critical-evidence/collection-permission-receipt-green.log",
+      "sha256": "a3ff578ff33c531dd73af083172a34a44f9b6384c9e6c053b01d21f0e592f151",
+      "mustContain": [
+        "✔ Android share permission denial cannot look like a failed collection or close its saved receipt (656.2889ms)",
+        "✔ Receipt cancellation never retries or changes a financial transaction (240.1503ms)"
+      ]
+    },
+    {
+      "family": "COLLECTION_PERMISSION_RECOVERY",
+      "path": ".github/release/critical-evidence/collection-permission-regression.log",
+      "sha256": "bd578c04fc7551c0a5aad13addab159b92688907a9c69834434646aba8176c96",
+      "mustContain": [
+        "✔ B2 confirmation stores S/25 once, reduces S/525 to S/500 and credits cash without Functions (535.4981ms)",
+        "✔ B2 lost acknowledgment recovers the same payment, operation and cash receipt after reopen (695.3477ms)",
+        "✔ B2 stale second device cannot create an extra payment or cash receipt (522.9971ms)",
+        "✔ B2 agreed mora remains separate and atomic with the principal payment (140.3393ms)"
+      ]
+    },
+    {
+      "family": "COLLECTION_PERMISSION_RECOVERY",
+      "path": ".github/release/critical-evidence/collector-permission-green.log",
+      "sha256": "28e158219a17fe01269b1875e53c69a7f567ac55c1dde1787af54afbf3b482f1",
+      "mustContain": [
+        "PASS collector normal payment commits exact credit/cash and idempotent replay under deployed-rule contract",
+        "PASS collector partial payment commits exact credit/cash and idempotent replay under deployed-rule contract",
+        "PASS collector multiple payment commits exact credit/cash and idempotent replay under deployed-rule contract",
+        "PASS collector settlement payment commits exact credit/cash and idempotent replay under deployed-rule contract",
+        "PASS collector standalone credit/payment writes remain forbidden with zero partial records",
+        "PASS collector cannot charge an unassigned route"
+      ]
+    },
+    {
+      "family": "COLLECTION_PERMISSION_RECOVERY",
+      "path": ".github/release/critical-evidence/collector-security-green.log",
+      "sha256": "371525d6086be91b02f27b3c0dc632d2e463304418b409c8af4d775a77b7453f",
+      "mustContain": [
+        "PASS tampered installment allocation cannot create payment, credit update or cash",
+        "PASS incomplete final bundle rolls back every financial document while preparation remains nonfinancial",
+        "PASS inactive collector cannot reuse a client session or write financial records"
+      ]
+    },
+    {
+      "family": "COLLECTION_PERMISSION_RECOVERY",
+      "path": ".github/release/critical-evidence/collection-permission-browser-green.log",
+      "sha256": "d7211a69fa96946da3ce9fcf0e9571fb53266487cf17d895ec0f28dc7a8c6681",
+      "mustContain": [
+        "PASS PC payment and Android share denial preserve one receipt, one cash entry and S/500 synchronized balance",
+        "PASS Android Chrome retry shares only the saved receipt; reload and next installment synchronize to PC without duplicate collection",
+        "PASS actual production security rules deny overwriting an original payment and roll back the entire transaction without partial cash"
+      ]
     }
   ],
   "incidentBaseSha": "d8fba01f892bef131a6cd3ea12863666982484b5",
@@ -227,5 +323,15 @@
     "securityRulesChanged": false,
     "originalProductionFinancialWrites": 0,
     "physicalAndroid": false
+  },
+  "collectionPermissionRecovery": {
+    "criticalCases": 33,
+    "collectorRulesBound": true,
+    "originalContractsPreserved": true,
+    "originalFinancialWrites": 0,
+    "rulesSHA256": "fe7e2b1ba05a98fe2e23bf0582ff1544795bf5cf198b189019720b4db61e6ea6",
+    "rollbackRulesSHA256": "833c9c939eb81c70f3d5f0913b9c29108e61ceb563e74388e2b19a6107ecb8a6",
+    "physicalAndroid": false,
+    "androidChromeEmulated": true
   }
 }

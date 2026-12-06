@@ -1,0 +1,429 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function validRole(r) { return r in ['admin','supervisor','cobrador','consulta']; }
+    function admin() { return signedIn() && me().role == 'admin'; }
+    function supervisor() { return signedIn() && me().role == 'supervisor'; }
+    function manager() { return admin() || supervisor(); }
+    function sameOrg(org) { return signedIn() && me().orgId == org; }
+    function assignedRoute(rid) { return signedIn() && me().routeIds is list && rid in me().routeIds; }
+    function validUserProfile(uid) {
+      return request.resource.data.uid == uid
+        && request.resource.data.orgId is string
+        && request.resource.data.orgId == me().orgId
+        && request.resource.data.name is string
+        && request.resource.data.email is string
+        && validRole(request.resource.data.role)
+        && request.resource.data.routeIds is list
+        && request.resource.data.active is bool;
+    }
+    // V2 pilot authorization is deliberately separate from the legacy /users profile.
+    // A V1 user profile cannot grant V2 access by itself.
+    function v2Org(orgId) { return orgId == 'v2-mi-cartera-pilot'; }
+    function v2Member(orgId) {
+      return signedIn() && v2Org(orgId)
+        && exists(/databases/$(database)/documents/orgs/$(orgId)/members/$(request.auth.uid));
+    }
+    function v2Me(orgId) {
+      return get(/databases/$(database)/documents/orgs/$(orgId)/members/$(request.auth.uid)).data;
+    }
+    function v2Active(orgId) { return v2Member(orgId) && v2Me(orgId).active == true; }
+    function v2Manager(orgId) { return v2Active(orgId) && v2Me(orgId).role in ['admin','supervisor']; }
+    function v2Collector(orgId) { return v2Active(orgId) && v2Me(orgId).role == 'cobrador'; }
+    function v2AssignedRoute(orgId, rid) { return v2Active(orgId) && v2Me(orgId).routeIds is list && rid in v2Me(orgId).routeIds; }
+    // A commercial worker is a separately provisioned membership, never a self-assigned role.
+    function v2WorkerMember(orgId) { return v2Active(orgId) && v2Me(orgId).role == 'gestor' && v2Me(orgId).workerId is string; }
+    function v2WorkerLive(orgId) {
+      let member = v2Me(orgId);
+      let worker = get(/databases/$(database)/documents/orgs/$(orgId)/routes/$(member.workerId)).data;
+      return signedIn() && v2Org(orgId) && member.active == true && member.role == 'gestor'
+        && member.workerId is string && worker.recordType == 'WORKER' && worker.active == true
+        && worker.authUid == request.auth.uid && member.routeIds is list && worker.routeId in member.routeIds
+        && get(/databases/$(database)/documents/orgs/$(orgId)/routes/$(worker.routeId)).data.active == true;
+    }
+    function v2Owned(orgId, data) { let member = v2Me(orgId); return v2WorkerLive(orgId) && data.workerId == member.workerId && member.routeIds is list && data.routeId in member.routeIds; }
+    function v2WorkerRead(orgId, data) { return v2WorkerLive(orgId) && data.workerId == v2Me(orgId).workerId; }
+    function v2ContactAccess(orgId, clientId) {
+      let key = "client-access-" + v2Me(orgId).workerId + "-" + clientId;
+      let path = /databases/$(database)/documents/orgs/$(orgId)/routes/$(key);
+      return v2WorkerLive(orgId) && exists(path) && get(path).data.recordType == 'CLIENT_ACCESS'
+        && get(path).data.active == true && get(path).data.workerId == v2Me(orgId).workerId
+        && get(path).data.clientId == clientId;
+    }
+    function v2ContactForCredit(orgId, clientId) {
+      let key = "client-access-" + v2Me(orgId).workerId + "-" + clientId;
+      return v2ContactAccess(orgId, clientId)
+        && get(/databases/$(database)/documents/orgs/$(orgId)/routes/$(key)).data.creditCount > 0;
+    }
+    // Administrative classification cannot be forged by a worker editing contact data.
+    function v2ClassificationAbsent(data) {
+      return !data.keys().hasAny(['portfolioClassification','portfolioClassificationReason','portfolioClassificationUpdatedAt']);
+    }
+    function v2WorkerCash(orgId, data, collection) {
+      return v2Owned(orgId, data) && data.cashAccountId == v2Me(orgId).workerId && data.amount > 0 && (
+        (collection == 'entries' && data.type == 'INGRESO' && data.concept in ['COBRO_CUOTA','COBRO_INTERES']
+          && !exists(/databases/$(database)/documents/orgs/$(orgId)/payments/$(data.ref))
+          && getAfter(/databases/$(database)/documents/orgs/$(orgId)/payments/$(data.ref)).data.workerId == data.workerId
+          && getAfter(/databases/$(database)/documents/orgs/$(orgId)/payments/$(data.ref)).data.userId == request.auth.uid
+          && getAfter(/databases/$(database)/documents/orgs/$(orgId)/payments/$(data.ref)).data.cashMovementId == data.id
+          && getAfter(/databases/$(database)/documents/orgs/$(orgId)/payments/$(data.ref)).data.amount == data.amount)
+        || (collection == 'expenses' && data.type == 'EGRESO' && data.concept in ['DESEMBOLSO_CREDITO','DESEMBOLSO_REFINANCIAMIENTO']
+          && !exists(/databases/$(database)/documents/orgs/$(orgId)/credits/$(data.ref))
+          && getAfter(/databases/$(database)/documents/orgs/$(orgId)/credits/$(data.ref)).data.workerId == data.workerId
+          && getAfter(/databases/$(database)/documents/orgs/$(orgId)/credits/$(data.ref)).data.disbursementMovementId == data.id
+          && ((data.concept == 'DESEMBOLSO_CREDITO' && data.amount == getAfter(/databases/$(database)/documents/orgs/$(orgId)/credits/$(data.ref)).data.capital)
+            || (data.concept == 'DESEMBOLSO_REFINANCIAMIENTO' && data.amount == getAfter(/databases/$(database)/documents/orgs/$(orgId)/credits/$(data.ref)).data.netDisbursement)))
+      );
+    }
+
+    // V2 isolated pilot readiness marker. Read-only and contains no financial records.
+    match /orgs/v2-mi-cartera-pilot {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // V2 membership documents are provisioned administratively, never self-created by the browser.
+    match /orgs/{orgId}/members/{uid} {
+      allow read: if v2Org(orgId) && signedIn() && request.auth.uid == uid;
+      allow create, update, delete: if false;
+    }
+
+    // Explicit V2 pilot paths. No deletes; payments/audit are append-only.
+    match /orgs/{orgId}/clients/{id} {
+      allow read: if v2Org(orgId) && (v2Manager(orgId) || (v2Collector(orgId) && v2AssignedRoute(orgId, resource.data.routeId)));
+      allow create: if v2Org(orgId) && (v2Manager(orgId) || (v2Collector(orgId) && v2AssignedRoute(orgId, request.resource.data.routeId) && v2ClassificationAbsent(request.resource.data)));
+      allow update: if v2Org(orgId) && v2Manager(orgId);
+      allow delete: if false;
+      allow get: if v2WorkerLive(orgId) && (!exists(/databases/$(database)/documents/orgs/$(orgId)/clients/$(id)) || v2Owned(orgId, resource.data) || v2ContactAccess(orgId, id));
+      allow list: if v2WorkerRead(orgId, resource.data);
+      allow create: if v2Owned(orgId, request.resource.data) && v2ClassificationAbsent(request.resource.data);
+      allow update: if v2Owned(orgId, resource.data) && v2Owned(orgId, request.resource.data)
+        && request.resource.data.routeId == resource.data.routeId && request.resource.data.workerId == resource.data.workerId
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['portfolioClassification','portfolioClassificationReason','portfolioClassificationUpdatedAt']);
+    }
+    match /orgs/{orgId}/credits/{id} {
+      allow read: if v2Org(orgId) && (v2Manager(orgId) || (v2Collector(orgId) && v2AssignedRoute(orgId, resource.data.routeId)));
+      allow create, update: if v2Org(orgId) && v2Manager(orgId);
+      allow delete: if false;
+      allow get: if v2WorkerLive(orgId) && (!exists(/databases/$(database)/documents/orgs/$(orgId)/credits/$(id)) || v2Owned(orgId, resource.data));
+      allow list: if v2WorkerRead(orgId, resource.data);
+      allow create: if v2Owned(orgId, request.resource.data)
+        && (getAfter(/databases/$(database)/documents/orgs/$(orgId)/clients/$(request.resource.data.clientId)).data.workerId == v2Me(orgId).workerId || v2ContactForCredit(orgId, request.resource.data.clientId));
+      allow update: if v2Owned(orgId, resource.data) && v2Owned(orgId, request.resource.data)
+        && request.resource.data.clientId == resource.data.clientId && request.resource.data.workerId == resource.data.workerId
+        && request.resource.data.routeId == resource.data.routeId;
+    }
+    match /orgs/{orgId}/payments/{id} {
+      allow read: if v2Org(orgId) && (v2Manager(orgId) || (v2Collector(orgId) && resource.data.userId == request.auth.uid));
+      allow create: if v2Org(orgId) && (v2Manager(orgId) || (v2Collector(orgId) && bpPaymentCompanion(orgId,request.resource.data,'payment',id)));
+      allow update, delete: if false;
+      allow get: if v2WorkerLive(orgId) && (!exists(/databases/$(database)/documents/orgs/$(orgId)/payments/$(id)) || v2Owned(orgId, resource.data));
+      allow list: if v2WorkerRead(orgId, resource.data);
+      allow create: if v2Owned(orgId, request.resource.data) && request.resource.data.userId == request.auth.uid
+        && getAfter(/databases/$(database)/documents/orgs/$(orgId)/credits/$(request.resource.data.creditId)).data.workerId == v2Me(orgId).workerId;
+    }
+    match /orgs/{orgId}/audit/{id} {
+      allow read: if v2Org(orgId) && v2Manager(orgId);
+      allow create: if v2Org(orgId) && v2Active(orgId);
+      allow update, delete: if false;
+      allow get: if v2WorkerLive(orgId) && (!exists(/databases/$(database)/documents/orgs/$(orgId)/audit/$(id)) || resource.data.actorId == request.auth.uid);
+      allow list: if v2WorkerLive(orgId) && resource.data.actorId == request.auth.uid;
+    }
+    // Idempotency records for the V2 transactional sync boundary. They are
+    // isolated from V1 and cannot be deleted by the browser.
+    match /orgs/{orgId}/operations/{id} {
+      allow read: if v2Org(orgId) && v2Manager(orgId);
+      allow create, update: if v2Org(orgId) && v2Manager(orgId);
+      allow delete: if false;
+      allow get: if v2WorkerLive(orgId) && (!exists(/databases/$(database)/documents/orgs/$(orgId)/operations/$(id)) || resource.data.actorId == request.auth.uid);
+      allow create: if v2WorkerLive(orgId) && request.resource.data.actorId == request.auth.uid;
+    }
+    match /orgs/{orgId}/{collection}/{id} {
+      allow read, create, update: if v2Org(orgId) && v2Manager(orgId) && collection in ['capital','entries','expenses','cashClosures','routes'];
+      allow delete: if false;
+      allow get: if collection in ['entries','expenses'] && v2WorkerLive(orgId)
+        && (!exists(/databases/$(database)/documents/orgs/$(orgId)/$(collection)/$(id)) || v2Owned(orgId, resource.data));
+      allow list: if collection in ['entries','expenses'] && v2WorkerRead(orgId, resource.data);
+      allow create: if collection in ['entries','expenses'] && v2WorkerCash(orgId, request.resource.data, collection);
+      allow update: if collection == 'entries' && v2Owned(orgId, resource.data) && request.resource.data.tombstone == true
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['tombstone','deletedAt','version','updatedAt'])
+        && getAfter(/databases/$(database)/documents/orgs/$(orgId)/payments/$("reversal-" + resource.data.ref)).data.reversesPaymentId == resource.data.ref;
+      allow get: if collection == 'routes' && v2WorkerMember(orgId)
+        && (id == v2Me(orgId).workerId || v2AssignedRoute(orgId, id) || resource.data.workerId == v2Me(orgId).workerId);
+      allow list: if collection == 'routes' && v2WorkerLive(orgId) && resource.data.workerId == v2Me(orgId).workerId;
+    }
+
+    // Bounded collector payment proofs; existing manager and V1 contracts are preserved.
+    function bpGet(o, collection, id) { return get(/databases/$(database)/documents/orgs/$(o)/$(collection)/$(id)).data; }
+    function bpAfter(o, collection, id) { return getAfter(/databases/$(database)/documents/orgs/$(o)/$(collection)/$(id)).data; }
+    function bpKey(id) { return id is string && id.matches('^[A-Za-z0-9_-]{1,100}$'); }
+    function bpMoney(v) { return (v is int || v is float) && v == math.round(v * 100) / 100.0 && math.abs(v) <= 9000000000; }
+    function bpCents(v) { return int(math.round(v * 100)); }
+    function bpMin(a,b) { return a<b?a:b; }
+    function bpMax(a,b) { return a>b?a:b; }
+    function bpPad(n) { return (n<10?'0':'')+string(n); }
+    function bpToday() { let t=request.time-duration.value(5,'h'); return string(t.year())+'-'+bpPad(t.month())+'-'+bpPad(t.day()); }
+    function bpOpen(c) { return c.status == 'ACTIVO' && c.get('tombstone', false) == false && c.get('deletedAt','') in ['',null]
+      && c.get('noReplay', false) == false && c.get('renewedTo', '') == ''
+      && c.get('administrativeClosure', {}).get('noReplay', false) == false; }
+    function bpProposal(o, p, id) {
+      let c = bpGet(o, 'credits', p.creditId);
+      return p.keys().hasOnly(['id','protocol','actorId','creditId','paymentId','entryId','auditId','expectedVersion','amountCents','credit','payment','entry','audit','moraAmountCents','moraPaymentId','moraEntryId','moraOverdueIndex','moraPayment','moraEntry'])
+        && p.id == id && bpKey(id) && bpKey(p.creditId) && bpKey(p.paymentId) && bpKey(p.entryId) && bpKey(p.auditId)
+        && p.protocol == 'spark-payment-v1' && p.actorId == request.auth.uid && bpActor(o, c) && bpOpen(c)
+        && p.expectedVersion is int && p.expectedVersion == c.version && p.expectedVersion >= 1
+        && p.credit.id == c.id && p.credit.version == c.version + 1
+        && p.credit.nativePaymentOperationId == id
+        && p.credit.diff(c).affectedKeys().hasOnly(['principalPaid','interestPaid','penaltyPaid','status','schedule','version','updatedAt','acceptedAt','nativePaymentOperationId'])
+        && c.schedule is list && c.schedule.size() > 0 && p.credit.schedule is list && p.credit.schedule.size() == c.schedule.size()
+        && bpMoney(c.capital) && bpMoney(c.get('principalPaid',0)) && bpMoney(c.get('interestPaid',0)) && bpMoney(c.get('penaltyPaid',0))
+        && p.credit.penaltyPaid == c.get('penaltyPaid',0)
+        && p.amountCents is int && p.amountCents > 0 && bpMoney(p.payment.amount) && bpCents(p.payment.amount) == p.amountCents
+        && (!p.keys().hasAny(['moraAmountCents','moraPaymentId','moraEntryId','moraOverdueIndex','moraPayment','moraEntry'])
+          || p.keys().hasAll(['moraAmountCents','moraPaymentId','moraEntryId','moraOverdueIndex','moraPayment','moraEntry']) && p.moraPayment is map && p.moraEntry is map);
+    }
+    function bpLedger(o,p) {
+      let c=bpGet(o,'credits',p.creditId);
+      let pay=p.payment;
+      let e=p.entry;
+      return pay.keys().hasOnly(['id','creditId','clientId','routeId','userId','workerId','workerAttribution','amount','date','concept','capitalAmount','interestAmount','penaltyAmount','operationId','version','installmentNumber','installmentNo','installmentFrom','installmentTo','totalInstallments','installmentApplications','balanceAfterPayment','cashMovementId','method','updatedAt','agreedMoraAmount','moraPaymentId'])
+        && pay.id == p.paymentId && pay.operationId == p.id && pay.creditId == c.id && pay.clientId == c.clientId
+        && pay.userId == p.actorId && pay.routeId == c.routeId && pay.workerId == c.get('workerId','')
+        && pay.workerAttribution == {'source':'CREDIT_ASSIGNMENT_AT_PAYMENT'}
+        && pay.concept == 'CUOTA' && pay.version == 1 && pay.cashMovementId == p.entryId
+        && pay.date is string && pay.date == bpToday()
+        && bpMoney(pay.capitalAmount) && bpMoney(pay.interestAmount) && pay.penaltyAmount == 0
+        && e.keys().hasOnly(['id','ref','amount','date','type','concept','routeId','version','actorId','userId','operationId','creditId','cashAccountId','updatedAt'])
+        && e.id == p.entryId && e.ref == pay.id && e.amount == pay.amount && e.date == pay.date
+        && e.type == 'INGRESO' && e.concept == 'COBRO_CUOTA' && e.version == 1
+        && e.routeId == c.routeId && e.creditId == c.id && e.actorId == p.actorId && e.get('userId',p.actorId)==p.actorId && e.operationId == p.id
+        && e.cashAccountId == (c.get('workerId','') == '' ? 'leader' : c.workerId)
+        && (p.get('moraPayment',null)!=null || !pay.keys().hasAny(['agreedMoraAmount','moraPaymentId']));
+    }
+    function bpAudit(o,p) {
+      let a=p.audit;
+      let pay=p.payment;
+      return a.id == p.auditId && a.actorId == p.actorId && a.role == bpGet(o,'members',request.auth.uid).role
+        && a.action in ['PAYMENT','PAYMENT_RECORDED'] && a.entityType == 'PAYMENT' && a.entityId == pay.id && a.operationId == p.id && a.version == 1
+        && a.detail.amount == pay.amount && a.detail.get('creditId', p.creditId) == p.creditId
+        && a.detail.get('capitalAmount', pay.capitalAmount) == pay.capitalAmount && a.detail.get('interestAmount', pay.interestAmount) == pay.interestAmount
+        && (p.get('moraPayment',null)!=null || !a.detail.keys().hasAny(['moraAmount','moraPaymentId','totalReceived','moraWithinAgreement']));
+    }
+    function bpMora(o,p) {
+      let c=bpGet(o,'credits',p.creditId);
+      let pay=p.moraPayment;
+      let e=p.moraEntry;
+      let old=c.schedule[p.moraOverdueIndex];
+      let amount=p.moraAmountCents;
+      return bpGet(o,'members',request.auth.uid).role in ['admin','supervisor']
+        && p.keys().hasAll(['moraAmountCents','moraPaymentId','moraEntryId','moraOverdueIndex','moraPayment','moraEntry'])
+        && amount is int && amount>0 && amount+p.amountCents<=900000000000
+        && bpKey(p.moraPaymentId) && bpKey(p.moraEntryId) && p.moraPaymentId!=p.paymentId && p.moraEntryId!=p.entryId
+        && p.moraOverdueIndex is int && p.moraOverdueIndex>=0 && p.moraOverdueIndex<c.schedule.size()
+        && bpDay(old.date) && old.date<p.payment.date && bpMoney(old.get('balance',old.amount)) && old.get('balance',old.amount)>0
+        && pay.keys().hasOnly(['id','creditId','clientId','routeId','userId','workerId','workerAttribution','amount','date','concept','capitalAmount','interestAmount','penaltyAmount','operationId','version','normalPaymentId','balanceAfterPayment','cashMovementId','nativePaymentOperationId','method','updatedAt'])
+        && pay.id==p.moraPaymentId && pay.creditId==p.creditId && pay.clientId==c.clientId && pay.routeId==c.routeId
+        && pay.userId==p.actorId && pay.workerId==c.get('workerId','') && pay.workerAttribution==p.payment.workerAttribution
+        && bpMoney(pay.amount) && bpCents(pay.amount)==amount && pay.date==p.payment.date && pay.concept=='MORA'
+        && pay.capitalAmount==0 && pay.interestAmount==0 && pay.penaltyAmount==pay.amount
+        && pay.operationId==p.id+'-mora' && pay.nativePaymentOperationId==p.id && pay.version==1 && pay.normalPaymentId==p.paymentId
+        && pay.balanceAfterPayment==p.payment.balanceAfterPayment && pay.cashMovementId==p.moraEntryId
+        && e.keys().hasOnly(['id','ref','amount','date','type','concept','routeId','version','actorId','userId','operationId','creditId','cashAccountId','nativePaymentOperationId','updatedAt'])
+        && e.id==p.moraEntryId && e.ref==pay.id && e.amount==pay.amount && e.date==pay.date && e.type=='INGRESO' && e.concept=='COBRO_MORA'
+        && e.routeId==c.routeId && e.version==1 && e.actorId==p.actorId && e.get('userId',p.actorId)==p.actorId
+        && e.operationId==p.id+'-mora' && e.nativePaymentOperationId==p.id && e.creditId==p.creditId && e.cashAccountId==p.entry.cashAccountId
+        && p.payment.agreedMoraAmount==pay.amount && p.payment.moraPaymentId==pay.id
+        && p.audit.detail.moraAmount==pay.amount && p.audit.detail.moraPaymentId==pay.id && p.audit.detail.moraWithinAgreement==true
+        && bpMoney(p.audit.detail.totalReceived) && bpCents(p.audit.detail.totalReceived)==p.amountCents+amount;
+    }
+    function bpAuthorized(o,p,kind) {
+      let a=bpGet(o,'paymentAuthorizations',p.id+'--'+kind);
+      return a.operationId==p.id && a.actorId==p.actorId && a.kind==kind && a.creditId==p.creditId && a.expectedVersion==p.expectedVersion;
+    }
+    function bpAuthorization(o,a,id) {
+      let p=bpGet(o,'paymentProposals',a.operationId);
+      let c=bpGet(o,'credits',p.creditId);
+      return a.keys().hasOnly(['id','protocol','operationId','actorId','creditId','expectedVersion','kind'])
+        && a.id==id && id==p.id+'--'+a.kind && a.protocol=='spark-payment-v1'
+        && a.actorId==request.auth.uid && a.actorId==p.actorId && a.creditId==p.creditId && a.expectedVersion==p.expectedVersion
+        && bpActor(o,c) && bpOpen(c) && c.version==p.expectedVersion
+        && (a.kind=='ledger'?bpLedger(o,p):a.kind=='audit'?bpAudit(o,p):a.kind=='mora'&&p.get('moraPayment',null)!=null&&bpMora(o,p));
+    }
+    function bpDelta(old, amount, before) { return bpMin(bpCents(old.get('balance', old.amount)), bpMax(0, amount - before)); }
+    function bpApp(a, number, used, bal) { return a.keys().hasOnly(['number','amount','balanceBefore','balanceAfter','status']) && a.number==number && a.amount==used / 100.0 && a.balanceBefore==bal / 100.0 && a.balanceAfter==(bal-used) / 100.0 && a.status==(bal==used?'PAGADA':'PARCIAL'); }
+    function bpRow(c, p, d, j) {
+      let i = d.start + j;
+      let old = c.schedule[i];
+      let next = p.credit.schedule[i];
+      let bal = bpCents(old.get('balance', old.amount));
+      let paid = bpCents(old.get('paid',0));
+      let used = bpMin(bal,bpMax(0,p.amountCents-d.prefix[j]));
+      let count = d.applicationPrefix[j];
+      return bpMoney(old.get('balance',old.amount)) && bpMoney(old.get('paid',0)) && bal >= 0 && paid >= 0
+        && d.prefix[j] is int && d.prefix[j+1] is int && d.prefix[j+1] == d.prefix[j]+bal
+        && count is int && d.applicationPrefix[j+1] == count+(used>0?1:0)
+        && (used==0 ? next==old : next.diff(old).affectedKeys().hasOnly(['paid','balance','status'])
+          && next.paid==(paid+used) / 100.0 && next.balance==(bal-used) / 100.0 && next.status==(bal==used?'PAGADA':'PARCIAL'))
+        && (used==0 || bpApp(p.payment.installmentApplications[count],i+1,used,bal));
+    }
+    function bpCertificate(o,d,id) {
+      let p=bpGet(o,'paymentProposals',d.operationId);
+      let c=bpGet(o,'credits',d.creditId);
+      let previous=d.index==0?{'prefix':[0],'applicationPrefix':[0],'end':0}:bpGet(o,'paymentCertificates',d.operationId+'--'+string(d.index-1));
+      return d.keys().hasOnly(['id','operationId','actorId','creditId','expectedVersion','index','start','end','prefix','applicationPrefix'])
+        && bpKey(d.operationId) && d.index is int && d.index>=0 && d.id==id && id==d.operationId+'--'+string(d.index)
+        && d.actorId==request.auth.uid && p.actorId==d.actorId && d.creditId==p.creditId && bpActor(o,c)
+        && d.expectedVersion==p.expectedVersion && c.version==d.expectedVersion && bpOpen(c)
+        && d.start==d.index*1 && d.start<c.schedule.size() && d.end==bpMin(d.start+1,c.schedule.size())
+        && previous.end==d.start && d.prefix is list && d.prefix.size()==d.end-d.start+1
+        && d.applicationPrefix is list && d.applicationPrefix.size()==d.prefix.size()
+        && d.prefix[0]==previous.prefix[previous.prefix.size()-1]
+        && d.applicationPrefix[0]==previous.applicationPrefix[previous.applicationPrefix.size()-1]
+        && (d.index==0?bpAuthorized(o,p,'ledger') && bpAuthorized(o,p,'audit') && (p.get('moraPayment',null)==null?true:bpAuthorized(o,p,'mora')):true)
+        && bpRow(c,p,d,0);
+    }
+    function bpStamped(actual, target) { return actual.keys().hasAll(target.keys())
+      && actual.diff(target).affectedKeys().hasOnly(['acceptedAt']) && actual.acceptedAt == request.time; }
+    function bpFinalMoney(c, p, cert) {
+      let balance = cert.prefix[cert.prefix.size()-1];
+      let principal = bpCents(c.capital) - bpCents(c.get('principalPaid',0));
+      let capital = p.amountCents == balance ? principal : bpMin(principal,int(math.round(p.amountCents * 1.0 * principal / balance)));
+      let applications = p.payment.installmentApplications;
+      return balance > 0 && p.amountCents <= balance && principal >= 0 && principal <= balance
+        && c.get('principalPaid',0) >= 0 && c.get('interestPaid',0) >= 0
+        && p.payment.capitalAmount >= 0 && p.payment.interestAmount >= 0 && capital <= p.amountCents && cert.end == c.schedule.size()
+        && bpCents(p.payment.capitalAmount) == capital && bpCents(p.payment.interestAmount) == p.amountCents-capital
+        && p.credit.principalPaid == (bpCents(c.get('principalPaid',0))+capital) / 100.0
+        && p.credit.interestPaid == (bpCents(c.get('interestPaid',0))+p.amountCents-capital) / 100.0
+        && p.credit.status == (p.amountCents==balance?'PAGADO':'ACTIVO')
+        && p.payment.balanceAfterPayment == (balance-p.amountCents) / 100.0
+        && cert.applicationPrefix[cert.applicationPrefix.size()-1] == applications.size() && applications.size() > 0
+        && p.payment.installmentNumber == applications[0].number && p.payment.installmentNo == applications[0].number
+        && p.payment.installmentFrom == applications[0].number && p.payment.installmentTo == applications[applications.size()-1].number
+        && p.payment.totalInstallments == c.schedule.size();
+    }
+    function bpBundle(o, op, id) {
+      let p = bpGet(o,'paymentProposals',id);
+      let c = bpGet(o,'credits',p.creditId);
+      let cert = bpGet(o,'paymentCertificates',op.certificateId);
+      return op.keys().hasOnly(['id','type','protocol','actorId','status','proposalId','certificateId','writeCount','appliedAt'])
+        && op.id == id && op.proposalId == id && op.type == 'PAYMENT' && op.protocol == 'spark-payment-v1'
+        && op.actorId == request.auth.uid && p.actorId == op.actorId && op.status == 'APPLIED' && op.writeCount == (p.get('moraPayment',null)==null?4:6) && op.appliedAt == request.time
+        && bpMember(o) && p.audit.role == bpGet(o,'members',request.auth.uid).role && p.payment.date == bpToday() && bpOpen(c) && c.version == p.expectedVersion
+        && cert.operationId == id && cert.creditId == c.id && cert.expectedVersion == c.version && bpFinalMoney(c,p,cert)
+        && bpStamped(bpAfter(o,'credits',p.creditId),p.credit);
+    }
+    function bpCreatedAfter(o,collection,target) {
+      return !exists(/databases/$(database)/documents/orgs/$(o)/$(collection)/$(target.id)) && bpStamped(bpAfter(o,collection,target.id),target);
+    }
+    function bpNext(o,p,field) {
+      return field=='credit'?bpCreatedAfter(o,'payments',p.payment)
+        :field=='payment'?bpCreatedAfter(o,'entries',p.entry)
+        :field=='entry'?bpCreatedAfter(o,'audit',p.audit)
+        :field=='audit'&&p.get('moraPayment',null)!=null?bpCreatedAfter(o,'payments',p.moraPayment)
+        :field=='moraPayment'?bpCreatedAfter(o,'entries',p.moraEntry)
+        :bpAfter(o,'operations',p.id).proposalId==p.id;
+    }
+    function bpCompanionProof(o,operationId,op,collection,id) {
+      let p=bpGet(o,'paymentProposals',operationId);
+      return p.actorId==request.auth.uid && op.actorId==p.actorId && op.id==operationId && op.proposalId==operationId
+        && !exists(/databases/$(database)/documents/orgs/$(o)/operations/$(operationId))
+        && (collection=='credit'?bpActor(o,resource.data):true)
+        && bpStamped(request.resource.data,p[collection]) && request.resource.data.id==id && bpNext(o,p,collection);
+    }
+    function bpCompanion(o, operationId, collection, id) {
+      let op = bpAfter(o,'operations',operationId);
+      return op.protocol=='spark-payment-v1'?signedIn() && v2Org(o) && op.type=='PAYMENT' && op.status=='APPLIED' && op.appliedAt==request.time
+        && bpCompanionProof(o,operationId,op,collection,id):false;
+    }
+    function bpPaymentCompanion(o,d,collection,id) {
+      return bpCompanion(o,d.get('nativePaymentOperationId',d.operationId),d.get('nativePaymentOperationId','')==''?collection:collection=='payment'?'moraPayment':'moraEntry',id);
+    }
+    function bpDay(d) { return d is string && d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'); }
+    function bpMember(o) { return signedIn() && v2Org(o) && bpGet(o,'members',request.auth.uid).active==true && bpGet(o,'members',request.auth.uid).role=='cobrador'; }
+    function bpActor(o,c) { let m=bpGet(o,'members',request.auth.uid); return signedIn() && v2Org(o) && m.active==true && m.role=='cobrador' && m.routeIds is list && c.routeId in m.routeIds && (!exists(/databases/$(database)/documents/orgs/$(o)/routes/$(c.routeId)) || bpGet(o,'routes',c.routeId).active==true); }
+
+    match /orgs/{o}/operations/{id} {
+      allow get: if bpMember(o) && (!exists(/databases/$(database)/documents/orgs/$(o)/operations/$(id)) || resource.data.get('actorId',resource.data.get('userId',''))==request.auth.uid);
+      allow create: if bpMember(o) && bpBundle(o,request.resource.data,id);
+    }
+    match /orgs/{o}/payments/{id} {
+      allow get: if bpMember(o) && (!exists(/databases/$(database)/documents/orgs/$(o)/payments/$(id)) || resource.data.get('actorId',resource.data.get('userId',''))==request.auth.uid);
+
+    }
+    match /orgs/{o}/entries/{id} {
+      allow get: if bpMember(o) && (!exists(/databases/$(database)/documents/orgs/$(o)/entries/$(id)) || resource.data.get('actorId',resource.data.get('userId',''))==request.auth.uid);
+      allow create: if bpMember(o) && bpPaymentCompanion(o,request.resource.data,'entry',id);
+    }
+    match /orgs/{o}/audit/{id} {
+      allow get: if bpMember(o) && (!exists(/databases/$(database)/documents/orgs/$(o)/audit/$(id)) || resource.data.get('actorId',resource.data.get('userId',''))==request.auth.uid);
+      allow create: if bpMember(o) && bpCompanion(o,request.resource.data.operationId,'audit',id);
+    }
+    match /orgs/{o}/credits/{id} { allow update: if bpMember(o) && bpCompanion(o,request.resource.data.get('nativePaymentOperationId',''),'credit',id); }
+    match /orgs/{o}/paymentProposals/{id} {
+      allow get: if bpMember(o) && (!exists(/databases/$(database)/documents/orgs/$(o)/paymentProposals/$(id)) || resource.data.actorId==request.auth.uid);
+      allow create: if signedIn() && v2Org(o) && bpProposal(o,request.resource.data,id);
+      allow update,delete: if false;
+    }
+    match /orgs/{o}/paymentAuthorizations/{id} {
+      allow get: if bpMember(o) && (!exists(/databases/$(database)/documents/orgs/$(o)/paymentAuthorizations/$(id)) || resource.data.actorId==request.auth.uid);
+      allow create: if signedIn() && v2Org(o) && bpAuthorization(o,request.resource.data,id);
+      allow update,delete: if false;
+    }
+    match /orgs/{o}/paymentCertificates/{id} {
+      allow get: if bpMember(o) && (!exists(/databases/$(database)/documents/orgs/$(o)/paymentCertificates/$(id)) || resource.data.actorId==request.auth.uid);
+      allow create: if signedIn() && v2Org(o) && bpCertificate(o,request.resource.data,id);
+      allow update,delete: if false;
+    }
+
+    // Legacy V1 rules remain unchanged in behavior, but explicitly exclude the V2 pilot org
+    // so overlapping Firestore matches cannot broaden V2 permissions.
+    match /users/{uid} {
+      allow read: if signedIn() && ((request.auth.uid == uid && sameOrg(resource.data.orgId)) || (manager() && sameOrg(resource.data.orgId)));
+      allow create: if admin() && validUserProfile(uid);
+      allow update: if admin() && validUserProfile(uid)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.orgId == resource.data.orgId;
+      allow delete: if admin() && sameOrg(resource.data.orgId);
+    }
+    match /orgs/{orgId}/routes/{id} {
+      allow read: if !v2Org(orgId) && sameOrg(orgId) && (manager() || resource.data.collectorId == request.auth.uid);
+      allow create, update, delete: if !v2Org(orgId) && sameOrg(orgId) && manager();
+    }
+    match /orgs/{orgId}/clients/{id} {
+      allow read: if !v2Org(orgId) && sameOrg(orgId) && (manager() || assignedRoute(resource.data.routeId));
+      allow create: if !v2Org(orgId) && sameOrg(orgId) && (manager() || assignedRoute(request.resource.data.routeId));
+      allow update: if !v2Org(orgId) && sameOrg(orgId) && (manager() || (assignedRoute(resource.data.routeId) && request.resource.data.routeId == resource.data.routeId));
+      allow delete: if !v2Org(orgId) && manager() && sameOrg(orgId);
+    }
+    match /orgs/{orgId}/credits/{id} {
+      allow read: if !v2Org(orgId) && sameOrg(orgId) && (manager() || assignedRoute(resource.data.routeId));
+      allow create: if !v2Org(orgId) && sameOrg(orgId) && (manager() || assignedRoute(request.resource.data.routeId));
+      allow update: if !v2Org(orgId) && sameOrg(orgId) && (manager() || (assignedRoute(resource.data.routeId) && request.resource.data.routeId == resource.data.routeId));
+      allow delete: if !v2Org(orgId) && sameOrg(orgId) && manager();
+    }
+    match /orgs/{orgId}/payments/{id} {
+      allow read: if !v2Org(orgId) && sameOrg(orgId) && (manager() || request.auth.uid == resource.data.userId);
+      allow create: if !v2Org(orgId) && sameOrg(orgId) && (manager() || (request.resource.data.userId == request.auth.uid && assignedRoute(request.resource.data.routeId)));
+      allow update: if !v2Org(orgId) && sameOrg(orgId) && (manager() || (resource.data.userId == request.auth.uid && request.resource.data.userId == request.auth.uid && assignedRoute(resource.data.routeId) && request.resource.data.routeId == resource.data.routeId));
+      allow delete: if !v2Org(orgId) && sameOrg(orgId) && manager();
+    }
+    match /orgs/{orgId}/cashClosures/{id} {
+      allow read: if !v2Org(orgId) && sameOrg(orgId) && (manager() || resource.data.userId == request.auth.uid);
+      allow create: if !v2Org(orgId) && sameOrg(orgId) && (manager() || request.resource.data.userId == request.auth.uid);
+      allow update: if !v2Org(orgId) && sameOrg(orgId) && (manager() || (resource.data.userId == request.auth.uid && request.resource.data.userId == request.auth.uid));
+      allow delete: if !v2Org(orgId) && sameOrg(orgId) && manager();
+    }
+    match /orgs/{orgId}/approvals/{id} {
+      allow read: if !v2Org(orgId) && sameOrg(orgId) && (manager() || resource.data.requestedByUid == request.auth.uid);
+      allow create: if !v2Org(orgId) && sameOrg(orgId) && request.resource.data.requestedByUid == request.auth.uid;
+      allow update: if !v2Org(orgId) && sameOrg(orgId) && (manager() || (resource.data.requestedByUid == request.auth.uid && request.resource.data.requestedByUid == resource.data.requestedByUid && request.resource.data.status == resource.data.status));
+      allow delete: if !v2Org(orgId) && sameOrg(orgId) && admin();
+    }
+    match /orgs/{orgId}/{collection}/{id} {
+      allow read, write: if !v2Org(orgId) && sameOrg(orgId) && manager() && collection in ['capital','entries','expenses','audit'];
+    }
+  }
+}

@@ -1,0 +1,5 @@
+Individually verified collection permission regression observations.
+Original local log SHA256: e05d2d8440ec25fb8c05ccdf58da0a8aceafc1420f6e68a535325f30858b75d5
+PASS tampered installment allocation cannot create payment, credit update or cash
+PASS incomplete final bundle rolls back every financial document while preparation remains nonfinancial
+PASS inactive collector cannot reuse a client session or write financial records

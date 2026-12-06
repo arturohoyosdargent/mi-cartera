@@ -1,0 +1,6 @@
+Individually verified collection permission regression observations.
+Original local log SHA256: b3298c85ad12f016d88826f01c122bd56884109bb8d3672d4f712d457e05e2e8
+✔ B2 confirmation stores S/25 once, reduces S/525 to S/500 and credits cash without Functions (535.4981ms)
+✔ B2 lost acknowledgment recovers the same payment, operation and cash receipt after reopen (695.3477ms)
+✔ B2 stale second device cannot create an extra payment or cash receipt (522.9971ms)
+✔ B2 agreed mora remains separate and atomic with the principal payment (140.3393ms)

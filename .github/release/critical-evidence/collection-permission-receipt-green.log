@@ -1,0 +1,4 @@
+Individually verified collection permission regression observations.
+Original local log SHA256: 81f71b2038e7f626434e6f881ca73012c3ffabde070cf038ff4ca4b99122f62c
+✔ Android share permission denial cannot look like a failed collection or close its saved receipt (656.2889ms)
+✔ Receipt cancellation never retries or changes a financial transaction (240.1503ms)

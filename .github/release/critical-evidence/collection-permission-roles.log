@@ -1,0 +1,17 @@
+Individually verified collection permission regression observations.
+Original local log SHA256: 71d9c283f7b3af7c78222fa1ee6172338fa7dd3a43549be74c1b214fbd65530c
+The simultaneous server snapshot case is corrected and verified separately in collection-permission-snapshot-green.log.
+✔ admin accepts a confirmed collection of 25 without duplicating credit or cash (595.7754ms)
+✔ admin accepts a confirmed collection of 10 without duplicating credit or cash (214.9919ms)
+✔ admin accepts a confirmed collection of 50 without duplicating credit or cash (276.837ms)
+✔ admin accepts a confirmed collection of 525 without duplicating credit or cash (252.7005ms)
+✔ supervisor accepts a confirmed collection of 25 without duplicating credit or cash (221.4111ms)
+✔ supervisor accepts a confirmed collection of 10 without duplicating credit or cash (212.3964ms)
+✔ supervisor accepts a confirmed collection of 50 without duplicating credit or cash (290.8322ms)
+✔ supervisor accepts a confirmed collection of 525 without duplicating credit or cash (191.126ms)
+✔ cobrador accepts a confirmed collection of 25 without duplicating credit or cash (384.9998ms)
+✔ cobrador accepts a confirmed collection of 10 without duplicating credit or cash (191.9311ms)
+✔ cobrador accepts a confirmed collection of 50 without duplicating credit or cash (283.1152ms)
+✔ cobrador accepts a confirmed collection of 525 without duplicating credit or cash (310.6547ms)
+✔ admin preserves separate manual mora in the same atomic collection (248.256ms)
+✔ supervisor preserves separate manual mora in the same atomic collection (173.1865ms)

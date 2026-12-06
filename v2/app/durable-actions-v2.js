@@ -164,7 +164,7 @@ function collectionScope(d){
 }
 function assertCollectionScope(d,expected){if(collectionScope(d)!==expected)throw Error('La sesión cambió mientras se guardaba el cobro. No se aplicó a la cartera actual.');}
 function collectionEntityKey(value){
- function canonical(v){if(Array.isArray(v))return v.map(canonical);if(v&&typeof v==='object')return Object.fromEntries(Object.keys(v).sort().filter(k=>!['updatedAt','__firestoreId'].includes(k)).map(k=>[k,canonical(v[k])]));return v}
+ function canonical(v){if(Array.isArray(v))return v.map(canonical);if(v&&typeof v==='object')return Object.fromEntries(Object.keys(v).sort().filter(k=>!['updatedAt','acceptedAt','__firestoreId'].includes(k)).map(k=>[k,canonical(v[k])]));return v}
  return JSON.stringify(canonical(value));
 }
 function collectionCredit(d,prior,next){
@@ -187,7 +187,8 @@ function mergeCollectionResult(expected,prior,next,payment,movement,audit,moraPa
 }
 
 function acceptedCollection(ack,prior,next,payment,movement,audit,operationId,moraPayment,moraEntry){
- if(root.MI_CARTERA_V2_PILOT_CONFIG?.backendMode==='b2-compatible'){
+ const collectorProof=root.MI_CARTERA_V2_PILOT_CONFIG?.backendMode==='b2-compatible'&&String(H?.state?.().role).toLowerCase()==='cobrador';
+ if(root.MI_CARTERA_V2_PILOT_CONFIG?.backendMode==='b2-compatible'&&!collectorProof){
   // A Firestore transaction receipt confirms the exact proposal, including all
   // cash and audit writes. It is not the callable backend's canonical result.
   const create=(collection,data)=>({kind:'create',path:collection+'/'+data.id,data,expectedVersion:0});
@@ -200,7 +201,7 @@ function acceptedCollection(ack,prior,next,payment,movement,audit,operationId,mo
  if(!ack?.result){if(['b2-compatible','spark-native'].includes(root.MI_CARTERA_V2_PILOT_CONFIG?.backendMode))throw Error('La confirmación del servidor no contiene el cobro canónico. Sincroniza la cartera antes de continuar.');return {credit:next,payment,entry:movement,audit,moraPayment,moraEntry};}
  const result=ack.result,c=result.credit,p=result.payment,m=result.entry,a=result.audit;
  if(!c||c.id!==prior.id||c.version!==Number(prior.version||1)+1||!p||p.id!==payment.id||p.creditId!==prior.id||p.userId!==payment.userId||p.amount!==payment.amount||p.operationId!==operationId||p.routeId!==c.routeId||p.workerId!==String(c.workerId||'').trim()||p.workerAttribution?.source!=='CREDIT_ASSIGNMENT_AT_PAYMENT'||!m||m.ref!==p.id||m.amount!==p.amount||m.date!==p.date||!a||a.entityId!==p.id||a.actorId!==p.userId||a.operationId!==operationId)throw Error('La confirmación del servidor contiene un cobro distinto. Sincroniza la cartera antes de continuar.');
- const native=root.MI_CARTERA_V2_PILOT_CONFIG?.backendMode==='spark-native';
+ const native=root.MI_CARTERA_V2_PILOT_CONFIG?.backendMode==='spark-native'||collectorProof;
  const input={creditId:prior.id,paymentId:payment.id,operationId,amount:payment.amount,expectedVersion:Number(prior.version||1),...(moraPayment?{moraAmount:moraPayment.amount,moraPaymentId:moraPayment.id}:{})};
  if(!native&&root.MiCarteraV2CloudRuntime?.assertPaymentAcknowledgement)root.MiCarteraV2CloudRuntime.assertPaymentAcknowledgement(ack,input);
  // The UI remains closed to incomplete or malformed confirmations even if its
@@ -323,7 +324,7 @@ async function collect(creditId){
   const {payment,next}=collectionAllocation(c,amount,attempt.paymentId,date);payment.operationId=op;payment.routeId=c.routeId||'';payment.userId=d.session.actorId;payment.workerId=String(c.workerId||'').trim();payment.workerAttribution={source:'CREDIT_ASSIGNMENT_AT_PAYMENT'};
   const m={id:nativeWrite(attempt.operation,'entries','create','COBRO_CUOTA')?.data.id||id('cash'),date,type:'INGRESO',amount,concept:'COBRO_CUOTA',ref:payment.id,routeId:payment.routeId,version:1};
   const entities=[{collection:'credits',kind:'set',data:next},{collection:'payments',kind:'create',data:payment},cashEntity(m)];
-  const detail={creditId,amount,capitalAmount:payment.capitalAmount,interestAmount:payment.interestAmount,routeId:payment.routeId,workerId:payment.workerId};
+  const detail={creditId,amount,capitalAmount:payment.capitalAmount,interestAmount:payment.interestAmount,routeId:payment.routeId,workerId:payment.workerId,collectionFlow:'collection-permission-v1'};
   let moraPayment,moraEntry;
   if(mora>0){
    moraPayment={id:attempt.moraPaymentId,operationId:op+'-mora',normalPaymentId:payment.id,creditId:c.id,clientId:c.clientId,date,amount:mora,capitalAmount:0,interestAmount:0,penaltyAmount:mora,concept:'MORA',routeId:payment.routeId,userId:payment.userId,workerId:payment.workerId,workerAttribution:payment.workerAttribution,balanceAfterPayment:payment.balanceAfterPayment,version:1};

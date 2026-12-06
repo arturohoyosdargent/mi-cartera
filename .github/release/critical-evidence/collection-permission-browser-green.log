@@ -1,0 +1,5 @@
+Individually verified collection permission regression observations.
+Original local log SHA256: 0f519be936caf04b25dc8df00aaf3ddbe5dbb2b1886254a6e690bd21a3884abe
+PASS PC payment and Android share denial preserve one receipt, one cash entry and S/500 synchronized balance
+PASS Android Chrome retry shares only the saved receipt; reload and next installment synchronize to PC without duplicate collection
+PASS actual production security rules deny overwriting an original payment and roll back the entire transaction without partial cash
