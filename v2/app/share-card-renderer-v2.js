@@ -230,6 +230,23 @@
   }
   function partnerReceipt(r){
     if(r.future===true||r.date>root.MiCarteraV2Dates.today())throw Error('Este registro tiene una fecha futura. El comprobante estará disponible desde la fecha del pago.');
+    if(r.groupedInterest){
+      const items=r.interestItems,rowHeight=84;
+      if(!Array.isArray(items)||!items.length||items.length>50)throw Error('Falta el detalle de cuotas del pago agrupado.');
+      const cv=document.createElement('canvas');cv.width=720;const x=cv.getContext('2d');
+      const lines=(value,size)=>{x.font='700 '+size+'px Arial';const out=[];let line='';for(const char of String(value)){if(line&&x.measureText(line+char).width>600){out.push(line);line=char}else line+=char}out.push(line);return out};
+      const nameLines=lines(r.partner,24),operationLines=lines(r.operationNumber,17),nameExtra=Math.max(0,nameLines.length-1)*28,operationExtra=Math.max(0,operationLines.length-2)*23,extra=nameExtra+operationExtra,firstY=448+extra;
+      cv.height=firstY+items.length*rowHeight+210;
+      x.fillStyle='#f8fcff';x.fillRect(0,0,720,cv.height);x.fillStyle='#1197dc';round(x,18,18,684,126,18);
+      txt(x,'▱  PRÉSTAMO YA',42,62,29,true,'#fff');txt(x,'COMPROBANTE DE PAGO',42,99,18,true,'#fff');txt(x,'PAGO AGRUPADO DE INTERESES',42,126,16,true,'#fff');
+      x.fillStyle='#eef8fd';round(x,36,166,648,238+extra,18);txt(x,'Socio',58,196,15,false,'#6b737b');nameLines.forEach((line,index)=>txt(x,line,58,225+index*28,24,true));
+      txt(x,'Total pagado',58,261+nameExtra,15,false,'#6b737b');receiptLine(x,money(r.amount),58,294+nameExtra,300,30);txt(x,'Fecha real del depósito',390,261+nameExtra,15,false,'#6b737b');txt(x,fmt(r.date),390,294+nameExtra,21,true);
+      txt(x,'Número de operación',58,334+nameExtra,15,false,'#6b737b');operationLines.forEach((line,index)=>txt(x,line,58,365+nameExtra+index*23,17,true));
+      txt(x,'Cuotas de interés cubiertas · '+items.length,42,433+extra,18,true);
+      items.forEach((item,index)=>{const top=firstY+index*rowHeight;x.fillStyle=index%2?'#f2f8fc':'#e8f5fb';round(x,36,top,648,74,12);txt(x,'Vencimiento',54,top+25,14,false,'#6b737b');txt(x,fmt(item.due),54,top+53,19,true);txt(x,'Entrega asociada',274,top+25,14,false,'#6b737b');txt(x,fmt(item.deliveryDate),274,top+53,19,true);txt(x,'Importe',500,top+25,14,false,'#6b737b');receiptLine(x,money(item.amount),500,top+53,166,19)});
+      const bottom=firstY+items.length*rowHeight+18;x.fillStyle='#edf9f0';round(x,36,bottom,648,96,16);txt(x,'Saldo de intereses vencidos al '+fmt(r.cutoffDate),54,bottom+30,17,true,'#187536');txt(x,money(r.overdueInterestBalance),54,bottom+66,25,true,'#187536');txt(x,'¡Gracias por tu confianza!',360,cv.height-40,20,true,'#087bd1','center');
+      return blob(cv);
+    }
     return receipt({amount:r.amount,date:r.date,concept:r.kind==='INTERES_SOCIO'?'INTERESES':'DEVOLUCIÓN DE CAPITAL'},{name:r.partner},null,r);
   }
   function accountStatement(report){

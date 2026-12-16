@@ -1,0 +1,21 @@
+{
+  "testOnly": true,
+  "partner": "Socio de prueba",
+  "asOf": "2026-12-15",
+  "deposit": { "date": "2026-12-15", "operationNumber": "PRUEBA-450" },
+  "deliveries": [
+    { "id": "qa-delivery-0", "date": "2025-09-08", "firstDue": "2026-12-08", "principal": 1000, "rate": 10 },
+    { "id": "qa-delivery-1", "date": "2025-05-09", "firstDue": "2026-12-09", "principal": 1000, "rate": 10 },
+    { "id": "qa-delivery-2", "date": "2025-10-13", "firstDue": "2026-12-13", "principal": 1000, "rate": 10 },
+    { "id": "qa-delivery-3", "date": "2025-11-13", "firstDue": "2026-12-13", "principal": 1500, "rate": 10 },
+    { "id": "qa-delivery-4", "date": "2026-11-24", "firstDue": "2026-12-24", "principal": 1000, "rate": 10 },
+    { "id": "qa-delivery-5", "date": "2026-11-25", "firstDue": "2026-12-25", "principal": 1000, "rate": 10 },
+    { "id": "qa-delivery-6", "date": "2026-11-26", "firstDue": "2026-12-26", "principal": 1000, "rate": 10 }
+  ],
+  "selectedInterests": [
+    { "loanId": "qa-delivery-0", "due": "2026-12-08", "amount": 100 },
+    { "loanId": "qa-delivery-1", "due": "2026-12-09", "amount": 100 },
+    { "loanId": "qa-delivery-2", "due": "2026-12-13", "amount": 100 },
+    { "loanId": "qa-delivery-3", "due": "2026-12-13", "amount": 150 }
+  ]
+}

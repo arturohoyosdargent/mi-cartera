@@ -96,5 +96,49 @@ function createSparkPartnerStore({adapter,actorId,stamp,today,cash,validateSessi
  }catch(error){throw Object.assign(error,{noQueue:!['unavailable','deadline-exceeded','network-request-failed'].includes(String(error?.code||'').replace(/^firestore\//,''))})}}
  return {execute};
 }
-return {PROTOCOL,TYPES,INDEX,cents,naturalKey,canonical,shape,proposal,initialState,scan,certificates,authorizations,createSparkPartnerStore};
+// B2 production already uses the versioned atomic ledger store. Grouped interest
+// adds a strict loan-journal guard at that boundary, without activating a new
+// Spark rules protocol or preparing individual financial operations.
+const GROUP_TYPE='PARTNER_INTEREST_GROUP_PAID';
+function groupedShape(op,actorId){
+ need(key(op?.id)&&op.type===GROUP_TYPE&&op.actorId===actorId&&Array.isArray(op.writes),'INVALID_GROUPED_INTEREST_OPERATION');
+ const masters=op.writes.filter(w=>/^entries\//.test(w.path)&&w.data?.partnerLoan),expenses=op.writes.filter(w=>/^expenses\//.test(w.path)),audits=op.writes.filter(w=>/^audit\//.test(w.path));
+ need(masters.length>0&&masters.length<=50&&expenses.length===1&&audits.length===1&&op.writes.length===masters.length+2,'INVALID_GROUPED_INTEREST_WRITES');
+ const expense=expenses[0],audit=audits[0],paths=new Set();
+ for(const w of op.writes){need(w&&key(w.data?.id)&&/^(entries|expenses|audit)\/[A-Za-z0-9_-]{1,100}$/.test(w.path)&&w.path.split('/')[1]===w.data.id&&!paths.has(w.path),'INVALID_GROUPED_INTEREST_PATH');paths.add(w.path)}
+ for(const m of masters)need(m.kind==='set'&&Number.isInteger(m.expectedVersion)&&m.expectedVersion>=1&&m.data.version===m.expectedVersion+1&&m.data.partnerLoan.id===m.data.id,'INVALID_GROUPED_INTEREST_VERSION');
+ const e=expense.data,a=audit.data;
+ need(expense.kind==='create'&&expense.expectedVersion===0&&e.version===1&&e.type==='EGRESO'&&e.category==='INTERES_SOCIO'&&e.groupedInterest===true&&e.operationId===op.id&&e.ref===masters[0].data.id&&e.partnerLoanId===e.ref,'INVALID_GROUPED_INTEREST_EXPENSE');
+ need(Array.isArray(e.interestItems)&&e.interestItems.length>0&&e.interestItems.length<=50&&Array.isArray(e.interestContextLoanIds)&&e.interestContextLoanIds.length>0&&e.interestContextLoanIds.length<=200&&e.interestContextLoanIds.every(key)&&new Set(e.interestContextLoanIds).size===e.interestContextLoanIds.length&&masters.every(m=>e.interestContextLoanIds.includes(m.data.id)),'INVALID_GROUPED_INTEREST_CONTEXT');
+ need(audit.kind==='create'&&audit.expectedVersion===0&&a.actorId===actorId&&a.action===GROUP_TYPE&&a.entityType==='PARTNER_LOAN'&&a.entityId===masters[0].data.id&&a.operationId===op.id&&Array.isArray(a.detail?.ids)&&canonical([...a.detail.ids].sort())===canonical([...masters.map(m=>m.data.id),e.id].sort()),'INVALID_GROUPED_INTEREST_AUDIT');
+ need(['admin','supervisor'].includes(String(a.role||'').toLowerCase()),'PARTNER_MANAGER_REQUIRED');
+ return {masters,expense,audit};
+}
+function validateGroupedInterest(op,actorId,context,today){
+ const s=groupedShape(op,actorId),e=s.expense.data;C.date(today);C.date(e.date);C.date(e.cutoffDate);
+ need(e.date<=today&&e.cutoffDate<=today,'PARTNER_FUTURE_DATE_NOT_ALLOWED');
+ need(context.length===e.interestContextLoanIds.length&&context.every(m=>m&&m.type==='INGRESO'&&m.partnerLoan&&m.partnerLoan.partner===e.partner&&!m.tombstone&&!m.deletedAt&&!m.noReplay&&!m.administrativeClosure?.noReplay),'INVALID_GROUPED_INTEREST_CONTEXT');
+ const expected=C.groupInterest(context.map(clean),{id:e.id,date:e.date,cutoffDate:e.cutoffDate,operationNumber:e.operationNumber,items:e.interestItems.map(x=>({loanId:x.loanId,due:x.due}))});
+ need(canonical(s.masters.map(m=>business(m.data)))===canonical(expected.masters.map(business)),'FORGED_GROUPED_INTEREST_MASTER_OR_HISTORY');
+ const expectedExpense={...expected.payment,operationId:op.id};
+ // A concurrent payment of an unselected maturity changes only this snapshot.
+ // Reject before the first write with the recoverable context-conflict code.
+ if(e.overdueInterestBalance!==expectedExpense.overdueInterestBalance&&canonical(business({...e,overdueInterestBalance:expectedExpense.overdueInterestBalance}))===canonical(business(expectedExpense)))throw Object.assign(Error('GROUPED_INTEREST_CONTEXT_CHANGED'),{code:'GROUPED_INTEREST_CONTEXT_CHANGED',noQueue:true});
+ need(canonical(business(e))===canonical(business(expectedExpense)),'FORGED_GROUPED_INTEREST_EXPENSE');
+ return expected;
+}
+function createGroupedInterestStore({adapter,actorId,store,today,readPartnerContext,validateSession=()=>{}}={}){
+ need(adapter&&typeof adapter.runAtomic==='function'&&key(actorId)&&typeof store?.createStore==='function'&&typeof today==='function','GROUPED_INTEREST_ADAPTER_REQUIRED');
+ async function execute(op){try{
+  op=clone(op);validateSession(op);const s=groupedShape(op,actorId);
+  const guarded={runAtomic:fn=>adapter.runAtomic(async tx=>{
+   const context=[];for(const id of s.expense.data.interestContextLoanIds)context.push(await tx.get('entries/'+id));
+   let validated=false;
+   return fn({get:p=>tx.get(p),set:async(p,value)=>{if(!validated){validateSession(op);if(readPartnerContext){const ids=await readPartnerContext(s.expense.data.partner);validateSession(op);if(!Array.isArray(ids)||canonical([...ids].sort())!==canonical([...s.expense.data.interestContextLoanIds].sort()))throw Object.assign(Error('GROUPED_INTEREST_CONTEXT_CHANGED'),{code:'GROUPED_INTEREST_CONTEXT_CHANGED',noQueue:true})}validateGroupedInterest(op,actorId,context,today());validated=true}return tx.set(p,value)}});
+  })};
+  const result=await store.createStore(guarded,{validateSession}).execute(op);validateSession(op);return result;
+ }catch(error){throw Object.assign(error,{noQueue:!['unavailable','deadline-exceeded','network-request-failed'].includes(String(error?.code||'').replace(/^firestore\//,''))})}}
+ return {execute};
+}
+return {PROTOCOL,TYPES,INDEX,cents,naturalKey,canonical,shape,proposal,initialState,scan,certificates,authorizations,createSparkPartnerStore,GROUP_TYPE,groupedShape,validateGroupedInterest,createGroupedInterestStore};
 });
