@@ -4,8 +4,9 @@ const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
 
-const BUILD='v2-pilot-20261112-usuarios-rutas-1';
 const source=name=>fs.readFileSync(path.join(__dirname,'../app',name),'utf8');
+// Published and worker responses share the release fixture, independently of the embedded guard.
+const BUILD=JSON.parse(source('release.json')).build;
 const deferred=()=>{let resolve,reject;const promise=new Promise((ok,no)=>{resolve=ok;reject=no});return {promise,resolve,reject}};
 const turn=()=>new Promise(resolve=>setImmediate(resolve));
 

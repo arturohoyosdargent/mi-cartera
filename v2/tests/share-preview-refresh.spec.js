@@ -33,7 +33,7 @@ assert.ok(durable.indexOf("await commit('REFINANCE'") < durable.lastIndexOf("roo
 
 assert.ok(refresh.includes('manualRefreshButton'), 'manual refresh button must be created');
 assert.ok(refresh.includes('MiCarteraV2CloudRehydration?.rehydrate'), 'refresh must rehydrate Cloud data when available');
-assert.ok(refresh.includes('Guarda el cliente o el crédito antes de actualizar'), 'refresh must protect unsaved forms');
+assert.ok(refresh.includes('Guarda o cierra el formulario de cliente, crédito, cobro o renovación antes de actualizar.'), 'refresh must protect unsaved forms');
 assert.ok(refresh.includes('location?.reload'), 'refresh must reload only after a new published PWA version is detected');
 assert.ok(refresh.includes('if(busy)return'), 'refresh must ignore duplicate taps while an update is already running');
 assert.ok(refresh.includes("if(unsaved())") && refresh.includes('actualización está bloqueada para proteger los datos'), 'refresh must never discard an unfinished client or credit form');

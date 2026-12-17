@@ -13,7 +13,7 @@ function configure(cfg){
  if(cfg.orgId!=='v2-mi-cartera-pilot')throw new Error('V2_PILOT_ORG_MISMATCH');
  if(cfg.actorId&&cfg.actorId!==auth.uid)throw new Error('V2_ACTOR_AUTH_MISMATCH');
  const session=root.MiCarteraV2SessionStorage,sessionToken=session?.capture?.(),projectId=String(sessionToken?.projectId||root.MI_CARTERA_V2_FIREBASE_TEMPLATE?.projectId||root.firebaseSdkV2?.app?.options?.projectId||cfg.projectId||'');
- const safeCfg={...cfg,actorId:auth.uid},adapter=A.createFirestoreAtomicAdapter(safeCfg),genericStore=T.createStore(adapter,{validateSession:op=>{actor(op);metadataSession(op)}});
+ const safeCfg={...cfg,actorId:auth.uid},adapter=A.createFirestoreAtomicAdapter(safeCfg),genericStore=T.createStore(adapter,{validateSession:op=>{actor(op);metadataSession(op)},prepareCommit:validateB2InterestRenewal});
  const authKey=current=>JSON.stringify([current.uid,current.role,current.workerId||'',(current.routeIds||[]).map(String).sort()]);
  const configuredAuth=authKey(auth);
  const backendMode=root.MI_CARTERA_V2_PILOT_CONFIG?.backendMode===undefined?'functions':root.MI_CARTERA_V2_PILOT_CONFIG.backendMode;
@@ -56,6 +56,23 @@ function configure(cfg){
   return groupedInterestStore ||= modules.createGroupedInterestStore({adapter,actorId:auth.uid,store:T,validateSession:groupedInterestSession,readPartnerContext:readGroupedPartnerContext,today:()=>{const current=root.MiCarteraV2Dates?.today||root.MiCarteraV2SparkCash?.businessDate;if(typeof current!=='function')throw Error('V2_GROUPED_INTEREST_DATE_REQUIRED');return current()}});
  }
  function nativePending(){throw Object.assign(Error('Esta operaciÃ³n todavÃ­a no estÃ¡ habilitada en la versiÃ³n de pruebas. No se registrÃ³ ningÃºn movimiento.'),{code:'V2_SPARK_CONTRACT_PENDING',noQueue:true})}
+ // Reuse the native credit validator inside the existing B2 transaction. This
+ // checks the current source without creating native baselines or extra writes.
+ async function validateB2InterestRenewal(tx,operation,prepared){
+  if(backendMode!=='b2-compatible'||operation.type!=='INTEREST_RENEWAL')return;
+  actor(operation);const role=String(authGate.requireReady().role).toLowerCase(),audit=operation.writes.find(w=>w.path.startsWith('audit/'))?.data;
+  if(!['admin','supervisor'].includes(role)||String(audit?.role).toLowerCase()!==role)throw Object.assign(Error('V2_RENEWAL_MANAGER_ROLE_REQUIRED'),{code:'permission-denied',noQueue:true});
+  const module=root.MiCarteraV2SparkCredit;
+  if(typeof module?.proposal!=='function'||typeof module?.validate!=='function')throw Object.assign(Error('V2_RENEWAL_VALIDATOR_REQUIRED'),{code:'failed-precondition',noQueue:true});
+  const source=prepared.find(({w})=>w.path.startsWith('credits/')&&w.kind==='set')?.current;
+  // These reads belong to the committing transaction, preserving source CAS.
+  try{
+   const clean=value=>{const next=JSON.parse(JSON.stringify(value));delete next.updatedAt;delete next.__firestoreId;return next},proposalOperation={...operation,writes:operation.writes.map(w=>({...w,data:clean(w.data)}))};
+   const current=source&&clean(source),proposal=module.proposal(proposalOperation,auth.uid);
+   module.validate(proposal,current,null);
+  }catch(error){throw Object.assign(error,{code:error.code||'invalid-argument',noQueue:true})}
+  actor(operation);
+ }
  const copy=value=>JSON.parse(JSON.stringify(value)),canonical=value=>Array.isArray(value)?'['+value.map(canonical).join(',')+']':value&&typeof value==='object'?'{'+Object.keys(value).sort().map(key=>JSON.stringify(key)+':'+canonical(value[key])).join(',')+'}':JSON.stringify(value);
  function financialFailure(){throw Error('V2_FINANCIAL_ACK_INVALID')}
  function iso(value){if(typeof value!=='string')return false;try{return new Date(value).toISOString()===value}catch(_){return false}}

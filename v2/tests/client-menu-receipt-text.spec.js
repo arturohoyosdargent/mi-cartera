@@ -130,7 +130,7 @@ test('receipt preview keeps its alert and prepare-failed result when message pre
     else{h.w.MiCarteraV2PaymentReceipt=undefined;a.equal(vm.runInContext('typeof window.MiCarteraV2PaymentReceipt',h.w),'undefined','missing dependency must be absent inside the application VM');}
     const result=await Promise.race([h.w.MiCarteraV2SharePreview.previewPayment('p1').catch(error=>'unexpected-rejection:'+error.message),new Promise(resolve=>{timeout=setTimeout(()=>resolve('preview-timeout'),3000);})]);
     a.equal(result,'prepare-failed',scenario);a.equal(Boolean(h.w.document.getElementById('v2SharePreview')),false);
-    a.equal(h.alerts.at(-1),'No se pudo preparar el comprobante gráfico. No se enviará texto en su lugar.');
+    a.equal(h.alerts.at(-1),'El pago ya quedó registrado. No se pudo preparar el comprobante gráfico. Puedes abrirlo de nuevo desde el historial; no registres el cobro otra vez.');
     a.deepEqual(h.get(),before);a.equal(h.commits.length,0);
   }finally{clearTimeout(timeout);await h.close();}}
 });

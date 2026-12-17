@@ -4,6 +4,7 @@ const {test}=require('node:test');
 const a=require('node:assert/strict');
 const {boot}=require('./dom-harness.cjs');
 const {beginCollection,collect}=require('./collection-form-driver.cjs');
+const {runtime:productionRuntime}=require('./production-spark-runtime-fixture.cjs');
 const clone=value=>JSON.parse(JSON.stringify(value));
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 
@@ -196,12 +197,15 @@ test('already rehydrated accepted payment entities are idempotent and preserve c
 test('a B2 payment ACK accepts the versioned audit after cloud hydration exactly once',async()=> {
   const h=await setup();
   try {
-    h.w.MI_CARTERA_V2_PILOT_CONFIG.backendMode='b2-compatible';
+    const sync=paymentTransactionFixture(h),{documents}=sync;
     const {release,pending}=await pendingPayment(h),op=h.commits[0],d=h.get();
-    const sync=paymentEndpointFixture(h),{documents}=sync,ack=await sync.submit(op);
+    const ack=await sync.submit(op);
     a.equal(ack.status,'APPLIED');
-    d.credits=[ack.result.credit];d.payments=[ack.result.payment];
-    d.cashMovements=[ack.result.entry];d.audit=[ack.result.audit];
+    a.equal(ack.protocol,'b2-atomic-payment-v1');a.equal(sync.callable(),0);
+    d.credits=[documents.get('credits/'+op.entities[0].data.id)];
+    d.payments=[documents.get('payments/'+op.entities[1].data.id)];
+    d.cashMovements=[documents.get('entries/'+op.entities[2].data.id)];
+    d.audit=[documents.get('audit/'+op.audit.id)];
     a.equal(d.audit[0].version,1);
     a.equal(d.audit[0].actorId,h.auth.uid);
     a.equal(d.audit[0].operationId,ack.operation.id);
@@ -217,6 +221,18 @@ test('a B2 payment ACK accepts the versioned audit after cloud hydration exactly
     a.equal(d.credits[0].schedule[0].balance,0);
     a.equal(h.w.MiCarteraV2CashMenu.analyze(h.get(),{asOf:'2026-10-11'}).cash.physical,40);
   } finally { await h.close(); }
+});
+
+test('optional callable payment ACK preserves its canonical audit and server allocation',async()=> {
+  const h=await setup();try{
+    h.w.MI_CARTERA_V2_PILOT_CONFIG.backendMode='functions';
+    const sync=paymentEndpointFixture(h);let accepted;
+    h.w.MiCarteraV2SyncBridge.submit=async op=>{h.commits.push(clone(op));accepted=await sync.submit(op);return accepted;};
+    await collect(h,'fictional-credit','55');const d=h.get();
+    a.deepEqual(h.alerts,[]);a.deepEqual(d.payments,[accepted.result.payment]);
+    a.deepEqual(d.cashMovements,[accepted.result.entry]);a.deepEqual(d.audit,[accepted.result.audit]);
+    a.deepEqual(d.credits,[accepted.result.credit]);a.deepEqual(h.previews,[accepted.result.payment.id]);
+  }finally{await h.close();}
 });
 
 test('a newer local credit revision or conflicting accepted entity is never overwritten by payment ACK',async()=> {
@@ -278,6 +294,17 @@ function paymentEndpointFixture(h){
  return {documents,submit};
 }
 
+// The real production runtime/store returns a fingerprint receipt for the exact
+// proposal. It does not return the optional callable's canonical result object.
+function paymentTransactionFixture(h){
+ const runtime=productionRuntime({role:h.auth.role,routeIds:h.auth.routeIds,docs:new Map(h.get().credits.map(c=>['credits/'+c.id,clone(c)]))});let callable=0;
+ const d=h.get();h.auth={...h.auth,uid:runtime.auth.uid};d.session.actorId=h.auth.uid;h.set(d);
+ h.w.firebaseAuthV2.auth.currentUser={uid:h.auth.uid};h.w.localStorage.setItem('mi-cartera-v2-local-owner',h.auth.uid);
+ h.w.MI_CARTERA_V2_PILOT_CONFIG.backendMode='b2-compatible';h.w.MiCarteraV2Store=runtime.w.MiCarteraV2Store;
+ runtime.w.firebaseFunctionsV2={recordInstallment(){callable++;throw Error('SPARK_MUST_NOT_REQUIRE_CALLABLE')}};
+ return {documents:runtime.docs,submit:op=>runtime.send(op),runtime,callable:()=>callable};
+}
+
 function startManualMora(h, value) {
   h.w.MI_CARTERA_V2_PILOT_CONFIG.backendMode='b2-compatible';
   const pending=h.w.V2UI.collect('fictional-credit');
@@ -294,7 +321,7 @@ test('manual mora posts two linked payments and cash movements exactly once with
   const h=await setup();
   try {
     h.w.MiCarteraV2Dates.today=()=> '2026-11-11';
-    const sync=paymentEndpointFixture(h),{documents}=sync;
+    const sync=paymentTransactionFixture(h),{documents}=sync;
     h.w.MiCarteraV2SyncBridge.submit=op=>{h.commits.push(clone(op));return sync.submit(op)};
     const {pending,document}=startManualMora(h,'0.75');
     const review=document.getElementById('v2CollectionReviewPanel');
@@ -323,6 +350,8 @@ test('manual mora posts two linked payments and cash movements exactly once with
     a.deepEqual(h.previews,[normal.id]);
     a.equal((await sync.submit(h.commits[0])).status,'ALREADY_APPLIED');
     a.equal([...documents.keys()].filter(p=>p.startsWith('entries/')).length,2);
+    a.equal(sync.callable(),0);
+    a.deepEqual(documents.get('audit/'+h.commits[0].audit.id),{...h.commits[0].audit,version:1,updatedAt:documents.get('audit/'+h.commits[0].audit.id).updatedAt});
   }finally{await h.close();}
 });
 
@@ -344,7 +373,7 @@ test('manual mora refuses invalid amounts and credits without an overdue install
 test('manual mora stays optional and an unconfirmed mixed payment leaves no local writes',async()=>{
   const h=await setup();
   try {
-    const endpoint=paymentEndpointFixture(h);h.w.MiCarteraV2SyncBridge.submit=op=>{h.commits.push(clone(op));return endpoint.submit(op)};
+    const endpoint=paymentTransactionFixture(h);h.w.MiCarteraV2SyncBridge.submit=op=>{h.commits.push(clone(op));return endpoint.submit(op)};
     const first=startManualMora(h,'');
     first.document.getElementById('v2CollectionConfirm').click();await first.pending;
     a.equal(h.get().payments.length,1);a.equal(h.get().cashMovements.length,1);
